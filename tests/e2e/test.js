@@ -183,7 +183,13 @@ function ferramentas(page, quem) {
     toastTem: async t => { await page.waitForFunction(x => document.getElementById('toast').textContent.includes(x), t, { timeout: 5000 }); },
     fechado: () => page.waitForSelector('dialog.sheet', { state: 'detached', timeout: 5000 }),
     guardar: async () => { await page.click('.sheet .snav .link.b'); await T.fechado(); },
-    tab: async n => { await page.click(`.tab:has-text("${n}")`); await page.waitForTimeout(300); },
+    tab: async n => {
+      if (['Por pagar', 'Despesas', 'Em comum', 'Inquilinos'].includes(n)) {
+        if (!(await page.$('.seg[aria-label="Dinheiro"]'))) { await page.click('.tab:has-text("Dinheiro")'); await page.waitForTimeout(200); }
+        await page.click(`.seg[aria-label="Dinheiro"] button:has-text("${n}")`);
+      } else await page.click(`.tab:has-text("${n}")`);
+      await page.waitForTimeout(300);
+    },
     pin: async d => { for (const c of d) await page.click('.pin-tecla:text-is("' + c + '")'); await page.waitForTimeout(250); },
     apagarNaFolha: async () => { await page.click('.sheet .btn.danger'); await page.waitForSelector('dialog.alert[open]'); await page.click('dialog.alert .danger'); await T.fechado(); },
     auditar: async nome => {
@@ -332,7 +338,7 @@ function ferramentas(page, quem) {
   await G.shot('03-fixas');
   await G.auditar('fixas');
   await page.click('button:has-text("Fechar")');
-  await page.waitForSelector('h1:has-text("Por pagar")');
+  await page.waitForSelector('.seg[aria-label=\"Dinheiro\"] [aria-pressed=\"true\"]:has-text(\"Por pagar\")');
   await page.waitForTimeout(300);
   const t1 = (await G.texto()).toLowerCase();
   const renda1 = diaHoje > 1;
@@ -420,7 +426,7 @@ function ferramentas(page, quem) {
   check((await G.texto()).includes('Despesas fixas') && (await G.texto()).includes('5 ativas'), '«Por pagar» mostra a entrada «Despesas fixas» (5 ativas)');
   await page.click('.lrow:has(.rtitle:text-is("Despesas fixas"))'); await page.waitForSelector('h1:has-text("Fixas")');
   check((await G.texto()).includes('Crédito habitação'), 'a entrada abre a lista das fixas');
-  await page.click('button:has-text("Fechar")'); await page.waitForSelector('h1:has-text("Por pagar")');
+  await page.click('button:has-text("Fechar")'); await page.waitForSelector('.seg[aria-label=\"Dinheiro\"] [aria-pressed=\"true\"]:has-text(\"Por pagar\")');
 
   // ===== Categorias próprias =====
   console.log('Categorias');
@@ -444,7 +450,7 @@ function ferramentas(page, quem) {
   await G.guardar();
   await G.toastTem('Conta criada');
   check((await G.texto()).includes('CGD') && !(await G.texto()).includes('Saldo'), 'conta bancária criada só com o nome, sem saldo');
-  await page.click('button:has-text("Fechar")'); await page.waitForSelector('h1:has-text("Por pagar")');
+  await page.click('button:has-text("Fechar")'); await page.waitForSelector('.seg[aria-label=\"Dinheiro\"] [aria-pressed=\"true\"]:has-text(\"Por pagar\")');
   await page.click('.addbtn'); await page.waitForSelector('dialog.sheet[open]');
   check(await page.$('.sheet .chip:text-is("Casa Esmoriz")') !== null && await page.$('.sheet .chip:text-is("Casa")') === null, 'nova despesa já mostra «Casa Esmoriz»');
   await page.click('.sheet .chip:has-text("Fixa · todos os meses")');
@@ -459,7 +465,7 @@ function ferramentas(page, quem) {
   await G.guardar();
   const bf = (await bd("select c.nome from despesas_recorrentes r join contas c on c.id = r.conta_id where r.nome = 'Be Fit'"))[0];
   check(bf && bf.nome === 'CGD' && (await G.texto()).includes('Débito direto · CGD'), 'Be Fit: débito direto da CGD gravado e mostrado nas fixas');
-  await page.click('button:has-text("Fechar")'); await page.waitForSelector('h1:has-text("Por pagar")');
+  await page.click('button:has-text("Fechar")'); await page.waitForSelector('.seg[aria-label=\"Dinheiro\"] [aria-pressed=\"true\"]:has-text(\"Por pagar\")');
   check((await G.texto()).includes('Débito direto · CGD'), '«Por pagar» mostra de que conta sai o débito');
 
   // ===== Inquilinos: renda + despesas cobradas − transferências =====
@@ -608,7 +614,7 @@ function ferramentas(page, quem) {
   check(await G.tem('Estão acertados'), 'mudar a divisão não mexe nas despesas já registadas');
 
   // fixa em comum e feed do calendário
-  await page.click('.tab:has-text("Despesas")'); await page.click('[aria-label="Despesas fixas"]'); await page.waitForSelector('h1:has-text("Fixas")');
+  await G.tab('Despesas'); await page.click('[aria-label="Despesas fixas"]'); await page.waitForSelector('h1:has-text("Fixas")');
   await novaFixa('40', 'Internet', diaFuturo, 'Casa', async () => { await page.check('.sheet [aria-label="Em comum com Bia"]'); });
   check((await G.texto()).includes('Comum · tua parte 22,00'), 'fixa em comum: a tua parte 22,00 €');
   const tkCal = (await bd('select token_calendario from config where owner = $1', [USER.id]))[0].token_calendario;
@@ -705,6 +711,115 @@ function ferramentas(page, quem) {
   await page.click('.cal-dia.hoje');
   check(await G.tem('Jantar de anos do Rui') && (await G.texto()).includes('Google'), 'Agenda mostra o evento do Google');
   await G.auditar('agenda com google');
+
+  // ===== Trabalho =====
+  console.log('Trabalho');
+  await G.tab('Trabalho');
+  await page.waitForSelector('#nova-trab');
+  check(await G.tem('Agenda de hoje') && await G.tem('Nada planeado'), 'Trabalho: dia vazio com formulário');
+  await page.fill('#nova-trab', 'Rever margens de novembro');
+  await page.fill('[aria-label="Hora (opcional)"]', '09:30');
+  await page.click('.prioridades button:has-text("Alta")');
+  await page.click('button:has-text("Adicionar tarefa")');
+  await G.toastTem('Tarefa adicionada');
+  const tTrab = await bdComo(USER.id, "select data::text d, area, prioridade, to_char(hora, 'HH24:MI') h from tarefas where texto = 'Rever margens de novembro'");
+  check(tTrab.length === 1 && tTrab[0].d === hoje && tTrab[0].area === 'trabalho' && tTrab[0].prioridade === 'alta' && tTrab[0].h === '09:30', 'Trabalho: tarefa com dia, hora e prioridade alta');
+  check(await G.tem('09:30 · Alta') && await G.tem('0/1 feitas'), 'Trabalho: linha mostra hora e prioridade; 0/1 feitas');
+  await bdComo(USER.id, "insert into tarefas (texto, data, area) values ('Ligar ao stand de Viseu', current_date - 2, 'trabalho')");
+  await G.tab('Hoje'); await G.tab('Trabalho');
+  check(await G.tem('Transitadas') && await G.tem('Ligar ao stand de Viseu'), 'Trabalho: tarefa de há 2 dias aparece em «Transitadas»');
+  await page.click('button:has-text("Mover todas para hoje")');
+  await G.toastTem('Passou para hoje');
+  check(await G.tem('0/2 feitas') && await G.tem('Nada atrasado'), 'Trabalho: «Mover todas para hoje» traz a tarefa para hoje');
+  await page.click('[aria-label="Marcar como feita: Rever margens de novembro"]');
+  await G.toastTem('Feita');
+  check(await G.tem('1/2 feitas'), 'Trabalho: marcar como feita conta 1/2');
+  const regTrab = await bdComo(USER.id, "select count(*)::int n from registos where departamento = 'carreira' and texto = 'Feita: Rever margens de novembro'");
+  check(regTrab[0].n === 1, 'registo: tarefa de trabalho feita vai para o departamento Carreira');
+  await G.shot('15-trabalho');
+  await G.auditar('trabalho');
+  await page.click('.seg button:has-text("Semana")');
+  check(await G.tem('Abrir o dia'), 'Trabalho: vista da semana com um cartão por dia');
+  await G.auditar('trabalho semana');
+  await page.click('.seg button:has-text("Dia")');
+  await G.tab('Hoje');
+  check((await G.texto()).includes('50%') && await G.tem('1 de 2 feitas hoje'), 'Hoje: cartão Trabalho com 50% e 1 de 2 feitas');
+  await page.fill('#captura', 'trabalho: enviar proposta à Yamaha amanhã'); await page.keyboard.press('Enter');
+  await G.toastTem('Trabalho');
+  const tCap = await bdComo(USER.id, "select area, texto from tarefas where texto like 'Enviar proposta%'");
+  check(tCap.length === 1 && tCap[0].area === 'trabalho' && tCap[0].texto === 'Enviar proposta à Yamaha amanhã', 'captura: «trabalho: …» vai para o Trabalho sem o prefixo');
+
+  // ===== Compras =====
+  console.log('Compras');
+  await G.tab('Compras');
+  await page.waitForSelector('#nova-compra');
+  check(await G.tem('Nada por comprar') && await G.tem('partilhada com'), 'Compras: lista vazia, partilhada com a Bia');
+  await page.fill('#nova-compra', 'Leite'); await page.fill('[aria-label="Quantidade"]', '6'); await page.keyboard.press('Enter');
+  await G.toastTem('Na lista');
+  await page.fill('#nova-compra', 'Café'); await page.click('button:has-text("Adicionar")');
+  await G.toastTem('Na lista · Café');
+  check(await G.tem('2 por comprar'), 'Compras: dois artigos por comprar');
+  const biaVe = await bdComo(BIA.id, "select string_agg(nome, ',' order by nome) n from compras");
+  check(biaVe[0].n === 'Café,Leite', 'Compras: a Bia vê os mesmos artigos (lista partilhada)');
+  await page.click('[aria-label="Marcar como comprado: Leite"]');
+  await G.toastTem('No carrinho');
+  check(await G.tem('1 por comprar') && await G.tem('No carrinho'), 'Compras: o leite passa para o carrinho');
+  await G.shot('16-compras');
+  await G.auditar('compras');
+  await page.click('button.pilula:has-text("Limpar")'); await page.waitForSelector('dialog.alert[open]'); await page.click('dialog.alert .danger');
+  await G.toastTem('Carrinho limpo');
+  check((await bdComo(USER.id, "select count(*)::int n from compras"))[0].n === 1, 'Compras: limpar o carrinho apaga só os comprados');
+  await G.tab('Hoje');
+  check(await G.tem('1 por comprar') && await G.tem('Café'), 'Hoje: cartão Compras com o que falta comprar');
+
+  // ===== Notas =====
+  console.log('Notas');
+  await G.tab('Notas');
+  check(await G.tem('Ainda não tens páginas'), 'Notas: vazio explica para que serve');
+  await page.click('[aria-label="Nova página"]');
+  await page.waitForSelector('.nota-titulo');
+  await page.fill('.nota-titulo', 'Dossier março');
+  await page.fill('.nota-corpo', 'Novembro: 14 motas, margem acima do orçamento.');
+  await page.waitForTimeout(1200);
+  const nota = await bdComo(USER.id, "select titulo, corpo from notas");
+  check(nota.length === 1 && nota[0].titulo === 'Dossier março' && nota[0].corpo.startsWith('Novembro: 14 motas'), 'Notas: guarda sozinho enquanto escreves');
+  check(await G.tem('Guardado'), 'Notas: mostra «Guardado»');
+  await G.shot('17-nota');
+  await G.auditar('nota');
+  await page.click('button.voltar');
+  check(await G.tem('Dossier março') && await G.tem('Novembro: 14 motas'), 'Notas: a lista mostra título e início do texto');
+  await G.auditar('notas');
+
+  // ===== Fundo de emergência =====
+  console.log('Fundo de emergência');
+  await G.tab('Por pagar');
+  check(await G.tem('Fundo de emergência') && (await G.semEsp()).includes('0€de500€'), 'Dinheiro: cartão do fundo de emergência com a meta de 500 €');
+  await page.click('button:has-text("Criar a categoria Poupança")');
+  await G.toastTem('Categoria Poupança criada');
+  await bdComo(USER.id, "insert into despesas (descricao, valor, categoria, data, pago) values ('Transferência para o fundo', 500, 'Poupança', current_date, true)");
+  await page.click('[aria-label="Mês anterior"]'); await page.waitForTimeout(400); await page.click('[aria-label="Mês seguinte"]'); await page.waitForTimeout(600);
+  check(await G.tem('Meta de') && await G.tem('cumprida') && (await G.texto()).includes('100%'), 'Dinheiro: 500 € na Poupança cumprem a meta do mês');
+  const gastoBd = (await bdComo(USER.id, "select round(sum(valor * case when casal_id is null then 100 else pct_m1 end / 100), 2)::float8 t from despesas where mes = date_trunc('month', current_date)::date and coalesce(categoria, '') <> 'Poupança'"))[0].t;
+  check((await G.semEsp()).toLowerCase().includes('atuaparte' + eur(gastoBd)), 'Dinheiro: a Poupança não conta como gasto (' + eur(gastoBd) + ')');
+  await G.auditar('dinheiro com poupança');
+
+  // ===== Mac (ecrã largo) =====
+  console.log('Mac');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await G.tab('Hoje'); await page.waitForTimeout(300);
+  const topo = await page.evaluate(() => { const r = document.querySelector('.tabbar').getBoundingClientRect(); return r.top; });
+  check(topo < 40, 'Mac: separadores em cápsula no topo');
+  await G.shot('20-mac-hoje');
+  await G.auditar('mac hoje');
+  await G.tab('Trabalho'); await page.waitForTimeout(300); await G.shot('21-mac-trabalho');
+  await G.tab('Agenda'); await page.waitForTimeout(300); await G.shot('22-mac-agenda');
+  check(await page.evaluate(() => [...document.querySelectorAll('.cal-ev')].some(e => e.offsetParent !== null)), 'Mac: a agenda mostra os títulos dentro dos dias');
+  await G.tab('Por pagar'); await page.waitForTimeout(300); await G.shot('23-mac-dinheiro');
+  await G.tab('Notas'); await page.click('.nota-item'); await page.waitForTimeout(300); await G.shot('24-mac-notas');
+  await G.tab('Compras'); await page.waitForTimeout(300); await G.shot('25-mac-compras');
+  await G.auditar('mac compras');
+  await page.setViewportSize({ width: 393, height: 852 });
+
   await G.tab('Por pagar');
   await page.click('[aria-label="Ajustes"]');
   await page.click('button:has-text("Terminar sessão")');

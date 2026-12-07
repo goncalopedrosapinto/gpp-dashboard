@@ -4,10 +4,10 @@
 // ===================== Configuração =====================
 const SUPABASE_URL = 'https://klmjdjhvsxvopctgmhyu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_L3QfJtwa_wYBCsHN4uzgXQ_rcp52nL8';
-const VERSAO = 'v3.0 · nov 2026';
+const VERSAO = 'v4.0 · dez 2026';
 const CATEGORIAS = ['Casa', 'Supermercado', 'Restauração', 'Transportes', 'Saúde', 'Lazer', 'Compras', 'Subscrições', 'Outros'];
-const TITULOS = { hoje: 'Hoje', pagar: 'Por pagar', despesas: 'Despesas', comum: 'Em comum', inquilinos: 'Inquilinos', agenda: 'Agenda', fixas: 'Fixas', ajustes: 'Ajustes' };
-const TABS = ['hoje', 'pagar', 'despesas', 'comum', 'inquilinos', 'agenda'];
+const TITULOS = { hoje: 'Hoje', trabalho: 'Trabalho', compras: 'Compras', notas: 'Notas', dinheiro: 'Dinheiro', pagar: 'Por pagar', despesas: 'Despesas', comum: 'Em comum', inquilinos: 'Inquilinos', agenda: 'Agenda', fixas: 'Fixas', ajustes: 'Ajustes' };
+const TABS = ['hoje', 'trabalho', 'agenda', 'dinheiro', 'compras', 'notas'];
 
 const app = document.getElementById('app');
 if (!window.supabase || !window.supabase.createClient) {
@@ -21,7 +21,8 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 const S = {
   user: null, config: null, tab: 'hoje', mes: null, filtro: 'todas', loading: false, seq: 0,
   despesas: [], atrasados: [], fixas: [], eventos: [], acertos: [], casal: null, categorias: [], contas: [], imoveis: null, inquilinos: [], receb: [], despImovel: [], imovelSel: null, diaSel: null,
-  tarefas: null, registos: [], eventosSemana: [], capturaTxt: '',
+  tarefas: null, registos: [], eventosSemana: [], capturaTxt: '', feitasHoje: [], semanaT: [], comprasAbertas: [],
+  trab: null, trabDia: null, trabVista: 'dia', compras: null, notas: null, notaSel: null, dinSub: 'pagar', coresCat: {},
   google: { eventos: new Map(), feitos: {}, pend: {}, erro: null },
   bloqueado: false, saiuEm: 0, avisoLogin: null
 };
@@ -52,6 +53,10 @@ function append(el, kid) {
 }
 const SVGNS = 'http://www.w3.org/2000/svg';
 const ICONS = {
+  trabalho: ['M4 8h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z', 'M9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2', 'M3 13h18'],
+  dinheiro: ['M4 7h15a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h11v3', 'M16 13.5h.01'],
+  compras: ['M6 8h12l-1.2 12H7.2L6 8z', 'M9 8V6.5a3 3 0 0 1 6 0V8'],
+  notas: ['M6 3h9l4 4v14H6z', 'M14 3v5h5', 'M9 12.5h7', 'M9 16.5h5'],
   hoje: ['M10 6h10', 'M10 12h10', 'M10 18h10', 'M3.5 6l1.5 1.5L7.5 5', 'M3.5 12l1.5 1.5L7.5 11', 'M4.5 18h1'],
   pagar: ['M9 11l3 3 8-8', 'M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9'],
   comum: ['M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1', 'M16 3.13a4 4 0 0 1 0 7.75', 'M22 21v-1a6 6 0 0 0-4-5.65'],
@@ -362,10 +367,7 @@ function viewPagar() {
   const hoje = hojeISO(), semana = somaDias(hoje, 7), atual = S.mes === mesAtual();
   const porPagar = (atual ? S.atrasados : []).concat(S.despesas.filter(x => !x.pago)).sort((a, b) => (a.data < b.data ? -1 : 1));
   const atraso = porPagar.filter(x => x.data < hoje), estaSemana = porPagar.filter(x => x.data >= hoje && x.data <= semana), depois = porPagar.filter(x => x.data > semana);
-  const out = [group(h('div', { class: 'hero' },
-    h('div', { class: 'k', text: 'Por pagar' + (atual ? '' : ' em ' + mesMin(S.mes)) }),
-    h('div', { class: 'big' + (atraso.length ? ' neg' : ''), text: fmt(soma(porPagar, x => x.valor)) }),
-    h('div', { class: 'k', text: porPagar.length ? porPagar.length + (porPagar.length === 1 ? ' pagamento' : ' pagamentos') + (atraso.length ? ' · ' + atraso.length + ' em atraso' : '') : 'Está tudo pago.' })))];
+  const out = [resumoDinheiro()];
   if (!porPagar.length && !S.fixas.length) out.push(vazio('Ainda não tens pagamentos fixos (renda, água, luz, ginásio…).', 'Adicionar despesa fixa', () => { irPara('fixas'); abrirFixa(); }));
   if (atraso.length) out.push(glabel('Em atraso'), lista(atraso.map(linhaPagar)));
   if (estaSemana.length) out.push(glabel('Próximos 7 dias'), lista(estaSemana.map(linhaPagar)));
@@ -379,19 +381,14 @@ function viewPagar() {
       h('div', { class: 'rsub', text: nFix ? nFix + (nFix === 1 ? ' ativa · ' : ' ativas · ') + fmt(soma(S.fixas.filter(f => f.ativa && f.para_conta_id == null), f => f.valor)) + ' por mês' : 'Crédito habitação, ginásio, água, luz…' })),
     h('span', { class: 'chev', text: '›', 'aria-hidden': 'true' }))]));
 
-  // Quanto gastaste: as tuas despesas + a tua parte das despesas em comum
-  const pessoais = S.despesas.filter(x => !comum(x)), comuns = S.despesas.filter(comum);
-  out.push(glabel('Gastos de ' + mesMin(S.mes)), group(
-    h('div', { class: 'hero' }, h('div', { class: 'k', text: 'A tua parte' }), h('div', { class: 'big', text: fmt(soma(S.despesas, minhaParte)) })),
-    kv('Só teus', fmt(soma(pessoais, x => x.valor))),
-    S.casal || comuns.length ? kv('A tua parte em comum', fmt(soma(comuns, minhaParte))) : null));
+  // Para onde foi (as mesmas cores do resumo; a Poupança não é gasto)
   const cats = {};
-  S.despesas.forEach(x => { const c = x.categoria || 'Sem categoria'; cats[c] = (cats[c] || 0) + minhaParte(x); });
+  S.despesas.filter(x => x.categoria !== 'Poupança').forEach(x => { const c = x.categoria || 'Sem categoria'; cats[c] = (cats[c] || 0) + minhaParte(x); });
   const porCat = Object.keys(cats).map(c => [c, r2(cats[c])]).filter(c => c[1] > 0).sort((a, b) => b[1] - a[1]);
   if (porCat.length) {
     const max = porCat[0][1] || 1;
-    out.push(glabel('Para onde foi'), lista(porCat.map(([c, v]) => h('div', { class: 'catrow' },
-      h('div', { class: 'cattop' }, h('span', { text: c }), h('span', { class: 'num gval', text: fmt(v) })),
+    out.push(glabel('Para onde foi'), lista(porCat.map(([c, v]) => h('div', { class: 'catrow ' + (S.coresCat[c] || 'c-cinza') },
+      h('div', { class: 'cattop' }, h('span', null, h('i', { class: 'dot', 'aria-hidden': 'true' }), c), h('span', { class: 'num gval', text: fmt(v) })),
       h('div', { class: 'bar', 'aria-hidden': 'true', style: 'width:' + Math.max(2, Math.round(v / max * 100)) + '%' })))));
   }
   if (S.casal) {
@@ -801,6 +798,11 @@ function viewAjustes() {
   const url = SUPABASE_URL + '/rest/v1/rpc/registar_apple_pay';
   const tk = c.token_atalho || '';
   return [
+    glabel('Fundo de emergência'),
+    group(grow('Meta por mês', h('input', { class: 'ginput', type: 'text', inputmode: 'decimal', 'aria-label': 'Meta mensal do fundo de emergência', value: fmt(c.meta_poupanca ?? 500),
+      onchange: e => { const v = parseNum(e.target.value); if (!ok(v) || v < 0 || v > 100000) { toast('Escreve um valor entre 0 e 100 000 €', true); e.target.value = fmt(c.meta_poupanca ?? 500); return; } guardarConfig({ meta_poupanca: r2(v) }); } }))),
+    hint('O que registas na categoria Poupança conta para a meta e não entra nos gastos. 0 esconde o cartão.'),
+
     glabel('Categorias'),
     lista(S.categorias.map(c => h('button', { type: 'button', class: 'lrow', onclick: () => abrirCategoria(c) },
       h('div', { class: 'rmain' }, h('div', { class: 'rtitle', text: c.nome })),
@@ -1158,6 +1160,7 @@ function linhaItemAgenda(it) {
     h('span', { class: 'chev', text: '›', 'aria-hidden': 'true' }));
 }
 
+const tituloItem = it => (it.tipo === 'google' ? it.g.titulo : it.tipo === 'pagamento' ? (it.f.nome || 'Pagamento') : it.ev.titulo);
 function viewAgenda() {
   const m = S.mes, [y, mo] = m.split('-').map(Number), ud = ultimoDia(m);
   if (!S.diaSel || S.diaSel.slice(0, 7) !== m.slice(0, 7)) S.diaSel = m === mesAtual() ? hojeISO() : m;
@@ -1174,7 +1177,8 @@ function viewAgenda() {
         'aria-label': diaLongo(iso) + (itens.length ? ', ' + itens.length + (itens.length === 1 ? ' item' : ' itens') : ''),
         onclick: () => { S.diaSel = iso; render(); const b = document.querySelector('.cal-dia[aria-pressed="true"]'); if (b) b.focus(); }
       }, h('span', { class: 'cal-num', text: String(i + 1) }),
-        h('span', { class: 'cal-pontos', 'aria-hidden': 'true' }, cores.map(c => h('i', { class: 'dot ag-' + c }))));
+        h('span', { class: 'cal-pontos', 'aria-hidden': 'true' }, cores.map(c => h('i', { class: 'dot ag-' + c }))),
+        h('span', { class: 'cal-evs', 'aria-hidden': 'true' }, itens.slice().sort((a, b) => (chaveOrdem(a) < chaveOrdem(b) ? -1 : 1)).slice(0, 3).map(it => h('span', { class: 'cal-ev ag-' + it.agenda, text: tituloItem(it) }))));
     }));
   if (S.config && S.config.google_ics) carregarGoogle(m, m.slice(0, 8) + pad2(ud));
   const legenda = h('div', { class: 'legenda', 'aria-hidden': 'true' },
@@ -1287,22 +1291,6 @@ function blocoFeeds() {
 }
 
 // ===================== Hoje (Life Management System · Operações) =====================
-async function carregarHoje() {
-  const hoje = hojeISO(), semana = somaDias(hoje, 7);
-  try {
-    const r = await Promise.all([
-      q(sb.from('tarefas').select('*').eq('feita', false).order('data').order('id')),
-      q(sb.from('registos').select('*').eq('departamento', 'operacoes').order('em', { ascending: false }).limit(8)),
-      q(sb.from('eventos').select('*').eq('repete', 'nunca').lte('data', semana).gte('data_fim', hoje))
-    ]);
-    // Uma tarefa que acabaste de marcar fica com ✓ até saíres do ecrã
-    const novas = r[0] || [], feitasAgora = (S.tarefas || []).filter(t => t.feita && !novas.some(x => x.id === t.id));
-    S.tarefas = novas.concat(feitasAgora);
-    S.registos = r[1] || [];
-    S.eventosSemana = r[2] || [];
-  } catch (e) { erro(e); if (!S.tarefas) S.tarefas = []; }
-  carregarGoogle(hoje, semana);
-}
 
 // Google Calendar (só leitura) — lido pela Edge Function «google» com a sessão do utilizador
 async function carregarGoogle(de, ate) {
@@ -1364,109 +1352,7 @@ function quandoFoi(ts) {
   return (dia === hojeISO() ? 'Hoje' : diaCurto(dia)) + ', ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
 }
 
-async function alternarTarefa(t) {
-  try {
-    await q(sb.from('tarefas').update({ feita: !t.feita }).eq('id', t.id));
-    t.feita = !t.feita;
-    render();
-    toast(t.feita ? 'Feita · ' + t.texto : 'Voltou à lista');
-    carregarHoje().then(render);
-  } catch (e) { erro(e); }
-}
-function linhaTarefa(t, comDia) {
-  const hoje = hojeISO(), atraso = !t.feita && t.data && t.data < hoje;
-  const sub = t.data ? (atraso ? 'Desde ' + diaCurto(t.data) : comDia ? diaCurto(t.data) : null) : null;
-  return h('div', { class: 'lrow' + (t.feita ? ' feita' : '') },
-    h('button', { type: 'button', class: 'visto' + (t.feita ? ' on' : ''), role: 'checkbox', 'aria-checked': String(!!t.feita),
-      'aria-label': (t.feita ? 'Feita: ' : 'Marcar como feita: ') + t.texto, onclick: () => alternarTarefa(t) }, t.feita ? icon(ICONS.visto) : null),
-    h('button', { type: 'button', class: 'rmain linkrow', onclick: () => abrirTarefa(t) },
-      h('div', { class: 'rtitle', text: t.texto }),
-      sub ? h('div', { class: 'rsub' + (atraso ? ' warn' : ''), text: sub }) : null));
-}
-function abrirTarefa(t) {
-  const texto = h('input', { class: 'ginput', type: 'text', maxlength: '300', autocapitalize: 'sentences', 'aria-label': 'Tarefa', 'aria-required': 'true', value: t.texto });
-  const data = h('input', { class: 'ginput', type: 'date', 'aria-label': 'Data', value: t.data || '' });
-  let s;
-  s = sheet('Tarefa', [
-    group(grow('Tarefa', texto), grow('Data', data)),
-    hint('Sem data, fica na caixa de entrada até à revisão da semana.'),
-    t.data ? h('div', { class: 'linha-acoes' }, h('button', { type: 'button', class: 'link b', text: 'Tirar a data', onclick: () => { data.value = ''; } })) : null,
-    botaoApagar('Apagar tarefa', 'Apagar esta tarefa?', '«' + t.texto + '» sai da lista.', async () => {
-      await q(sb.from('tarefas').delete().eq('id', t.id));
-      S.tarefas = S.tarefas.filter(x => x.id !== t.id);
-      s.fechar(); render(); toast('Tarefa apagada');
-    }, () => s)
-  ], async () => {
-    const tx = texto.value.trim();
-    if (!tx) return s.erro('Escreve a tarefa.', texto);
-    await q(sb.from('tarefas').update({ texto: tx, data: data.value || null }).eq('id', t.id));
-    t.texto = tx; t.data = data.value || null;
-    render(); toast('Tarefa guardada');
-  });
-}
-async function capturarNaApp(inp, btn) {
-  const tx = inp.value.trim();
-  if (!tx) { inp.focus(); return; }
-  btn.disabled = true;
-  try {
-    const t = await q(sb.rpc('nova_tarefa', { p_texto: tx }));
-    S.capturaTxt = '';
-    S.tarefas = (S.tarefas || []).concat([t]);
-    render();
-    toast(t.data ? 'Guardada para ' + (t.data === hojeISO() ? 'hoje' : diaCurto(t.data)) : 'Na caixa de entrada');
-    const novo = document.getElementById('captura'); if (novo) novo.focus();
-    carregarHoje().then(render);
-  } catch (e) { erro(e); btn.disabled = false; }
-}
 
-function viewHoje() {
-  if (!S.tarefas) return carregando();
-  const hoje = hojeISO(), semana = somaDias(hoje, 7), out = [];
-  const inp = h('input', { id: 'captura', class: 'ginput', type: 'text', maxlength: '300', autocapitalize: 'sentences', enterkeyhint: 'done',
-    placeholder: 'Ex.: ligar ao seguro amanhã', 'aria-label': 'Nova tarefa', value: S.capturaTxt,
-    oninput: e => { S.capturaTxt = e.target.value; } });
-  const btn = h('button', { type: 'submit', class: 'link b', text: 'Guardar' });
-  out.push(h('form', { class: 'group captura', onsubmit: e => { e.preventDefault(); capturarNaApp(inp, btn); } }, h('div', { class: 'grow' }, inp, btn)));
-
-  // Hoje: tarefas (atrasadas e de hoje), pagamentos que vencem, agenda e Google
-  const atual = S.mes === mesAtual();
-  const tarefasHoje = S.tarefas.filter(t => t.data && t.data <= hoje);
-  const pagar = atual ? S.atrasados.concat(S.despesas.filter(x => !x.pago && x.data <= hoje && !S.atrasados.some(a => a.id === x.id))) : [];
-  const linhasHoje = [].concat(tarefasHoje.map(t => linhaTarefa(t)), pagar.map(linhaPagar),
-    eventosEm(hoje).map(linhaItemAgenda), googleEm(hoje).map(e => linhaGoogle(e, hoje)));
-  out.push(glabel(diaLongo(hoje)), linhasHoje.length ? lista(linhasHoje) : hint('Nada marcado para hoje.'));
-
-  // Próximos 7 dias
-  const prox = [];
-  S.tarefas.filter(t => t.data && t.data > hoje && t.data <= semana).forEach(t => prox.push([t.data, '1', linhaTarefa(t, true)]));
-  if (atual) S.despesas.filter(x => !x.pago && x.data > hoje && x.data <= semana).forEach(x => prox.push([x.data, '0', linhaPagar(x)]));
-  for (let i = 1; i <= 7; i++) {
-    const d = somaDias(hoje, i);
-    eventosEm(d).filter(it => it.k === 0).forEach(it => prox.push([d, '2', linhaEventoDia(it, d)]));
-    googleEm(d).filter(e => e.data === d).forEach(e => prox.push([d, '3', linhaGoogle(e, d, true)]));
-  }
-  prox.sort((a, b) => (a[0] + a[1] < b[0] + b[1] ? -1 : 1));
-  out.push(glabel('Próximos 7 dias'), prox.length ? lista(prox.map(p => p[2])) : hint('Nada nos próximos 7 dias.'));
-  if (S.google.erro) out.push(hint('Google Calendar: ' + S.google.erro, 'warn'));
-
-  // Caixa de entrada
-  const caixa = S.tarefas.filter(t => !t.data);
-  out.push(glabel('Caixa de entrada' + (caixa.length ? ' (' + caixa.length + ')' : '')));
-  if (caixa.length) out.push(lista(caixa.map(t => linhaTarefa(t))));
-  out.push(hint(caixa.length > 15 ? 'A caixa tem ' + caixa.length + ' tarefas: esvazia-a na revisão da semana (dá data, faz ou apaga).'
-    : caixa.length ? 'Toca numa tarefa para lhe dar data ou apagar. O círculo marca como feita.'
-      : 'Vazia. O que ditares no botão Action sem data cai aqui.', caixa.length > 15 ? 'warn' : null));
-
-  // Registo (log do departamento)
-  if (S.registos.length) {
-    out.push(glabel('Registo'), lista(S.registos.map(r => h('div', { class: 'lrow' },
-      h('div', { class: 'rmain' }, h('div', { class: 'rtitle small', text: r.texto }), h('div', { class: 'rsub', text: quandoFoi(r.em) }))))));
-  }
-  if (!S.registos.some(r => r.texto.startsWith('Capturada pelo Atalho'))) {
-    out.push(h('div', { class: 'linha-acoes' }, h('button', { type: 'button', class: 'link b', text: 'Configurar o botão Action', onclick: abrirPassosAtalho })));
-  }
-  return out;
-}
 
 // Passos do Atalho do botão Action (o iPhone está em inglês)
 function abrirPassosAtalho() {
@@ -1521,6 +1407,555 @@ function abrirGoogle() {
   url.focus();
 }
 
+// ===================== v4 · peças do painel (anéis, barras, cartões) =====================
+const DIN = ['pagar', 'despesas', 'comum', 'inquilinos'];
+const NOMES_DIN = { pagar: 'Por pagar', despesas: 'Despesas', comum: 'Em comum', inquilinos: 'Inquilinos' };
+const CORES = ['c-verde', 'c-azul', 'c-laranja', 'c-roxo', 'c-ambar', 'c-vermelho'];
+const PRIO = { alta: 'Alta', media: 'Média', baixa: 'Baixa' };
+const ordemPrio = p => ({ alta: 0, media: 1, baixa: 2 }[p] ?? 3);
+const fmtDiaSemana = new Intl.DateTimeFormat('pt-PT', { weekday: 'long' });
+const fmtDiaMes = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'long' });
+const dataDe = isoD => new Date(isoD + 'T12:00:00');
+const diaSemana = isoD => cap(fmtDiaSemana.format(dataDe(isoD)));
+const diaMes = isoD => fmtDiaMes.format(dataDe(isoD));
+const semCurto = isoD => ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][dataDe(isoD).getDay()];
+function inicioSemana(isoD) { const dow = (dataDe(isoD).getDay() + 6) % 7; return somaDias(isoD, -dow); }
+const mesDe = isoD => isoD.slice(0, 8) + '01';
+
+function svgEl(tag, at, filhos) {
+  const e = document.createElementNS(SVGNS, tag);
+  Object.keys(at || {}).forEach(k => e.setAttribute(k, at[k]));
+  (filhos || []).forEach(f => f && e.append(f));
+  return e;
+}
+// Anel do dia: um arco por categoria — a parte feita a cheio, o que falta mais claro
+function anelPainel(partes) {
+  const r = 48, C = 2 * Math.PI * r, T = partes.reduce((a, p) => a + p.total, 0);
+  const arcos = [svgEl('circle', { cx: 54, cy: 54, r: r, stroke: 'var(--card2)' })];
+  if (T) {
+    let off = 0;
+    const gap = partes.filter(p => p.total).length > 1 ? 2.5 : 0;
+    partes.forEach(p => {
+      if (!p.total) return;
+      const lenF = p.feitas / T * C, lenR = (p.total - p.feitas) / T * C;
+      [[lenF, 1], [lenR, 0.28]].forEach(([len, op]) => {
+        if (len <= 0) return;
+        const l = Math.max(0, len - gap);
+        arcos.push(svgEl('circle', { cx: 54, cy: 54, r: r, class: p.cls, stroke: 'var(--c)', 'stroke-opacity': op,
+          'stroke-dasharray': l + ' ' + (C - l), 'stroke-dashoffset': String(-off), 'stroke-linecap': 'butt' }));
+        off += len;
+      });
+    });
+  }
+  return svgEl('svg', { class: 'anel', viewBox: '0 0 108 108', 'aria-hidden': 'true' }, [svgEl('g', { transform: 'rotate(-90 54 54)' }, arcos)]);
+}
+function anelDia(feitas, total) {
+  const r = 15, C = 2 * Math.PI * r, f = total ? feitas / total : 0;
+  return svgEl('svg', { viewBox: '0 0 34 34', 'aria-hidden': 'true' }, [
+    svgEl('circle', { cx: 17, cy: 17, r: r, stroke: 'currentColor', 'stroke-opacity': total ? 0.18 : 0.1 }),
+    f > 0 ? svgEl('circle', { cx: 17, cy: 17, r: r, stroke: 'var(--laranja)', 'stroke-dasharray': (f * C) + ' ' + C, 'stroke-linecap': 'round', transform: 'rotate(-90 17 17)' }) : null]);
+}
+function progresso(partes, rotulo) {
+  const T = partes.reduce((a, p) => a + p.v, 0) || 1;
+  return h('div', { class: 'progresso', role: 'img', 'aria-label': rotulo },
+    partes.filter(p => p.v > 0).map(p => h('i', { class: p.cls || '', style: 'width:' + Math.max(1.5, p.v / T * 100) + '%' })));
+}
+const barraFeito = (f, t, rotulo) => progresso([{ v: f, cls: 'c-laranja' }, { v: Math.max(0, t - f), cls: 'resto' }], rotulo);
+function cartao(titulo, direita, conteudo, extra) {
+  return h('section', { class: 'cartao' + (extra ? ' ' + extra : '') },
+    h('div', { class: 'c-topo' }, h('h2', { class: 'c-titulo', text: titulo }), direita || null), ...conteudo.filter(Boolean));
+}
+const listaIn = items => h('ul', { class: 'lista-in', role: 'list' }, items.map(it => h('li', null, it)));
+const cVazio = t => h('p', { class: 'c-vazio', text: t });
+const cAbrir = (t, fn) => h('button', { type: 'button', class: 'c-abrir', onclick: fn }, t, h('span', { 'aria-hidden': 'true', text: '→' }));
+function unicosPorId(listas) { const m = new Map(); listas.forEach(l => (l || []).forEach(x => m.set(x.id, x))); return [...m.values()]; }
+
+// ===================== Hoje (painel) =====================
+async function carregarHoje() {
+  const hoje = hojeISO(), semana = somaDias(hoje, 7), seg = inicioSemana(hoje);
+  const meiaNoite = new Date(); meiaNoite.setHours(0, 0, 0, 0);
+  try {
+    const r = await Promise.all([
+      q(sb.from('tarefas').select('*').eq('feita', false).order('data').order('id')),
+      q(sb.from('registos').select('*').order('em', { ascending: false }).limit(8)),
+      q(sb.from('eventos').select('*').eq('repete', 'nunca').lte('data', semana).gte('data_fim', hoje)),
+      q(sb.from('tarefas').select('*').eq('feita', true).gte('feita_em', meiaNoite.toISOString())),
+      q(sb.from('tarefas').select('*').gte('data', seg).lte('data', somaDias(seg, 6))),
+      q(sb.from('compras').select('*').eq('comprado', false).order('criada_em'))
+    ]);
+    const novas = r[0] || [], feitasAgora = (S.tarefas || []).filter(t => t.feita && !novas.some(x => x.id === t.id));
+    S.tarefas = novas.concat(feitasAgora);
+    S.registos = r[1] || [];
+    S.eventosSemana = r[2] || [];
+    S.feitasHoje = r[3] || [];
+    S.semanaT = r[4] || [];
+    S.comprasAbertas = r[5] || [];
+  } catch (e) { erro(e); if (!S.tarefas) S.tarefas = []; }
+  carregarGoogle(hoje, semana);
+}
+
+function viewHoje() {
+  if (!S.tarefas) return carregando();
+  const hoje = hojeISO(), semana = somaDias(hoje, 7), atual = S.mes === mesAtual(), out = [];
+  const estado = new Map(); S.tarefas.forEach(t => estado.set(t.id, t));
+  const atualiza = t => estado.get(t.id) || t;
+
+  // Captura
+  const inp = h('input', { id: 'captura', class: 'campo', type: 'text', maxlength: '300', autocapitalize: 'sentences', enterkeyhint: 'done',
+    placeholder: 'Adicionar tarefa… ex.: ligar ao seguro amanhã', 'aria-label': 'Nova tarefa', value: S.capturaTxt,
+    oninput: e => { S.capturaTxt = e.target.value; } });
+  const btn = h('button', { type: 'submit', class: 'btn-preto', text: 'Guardar' });
+  out.push(h('form', { class: 'captura captura-in', onsubmit: e => { e.preventDefault(); capturarNaApp(inp, btn); } }, inp, btn));
+
+  // O dia: tarefas até hoje + feitas hoje, pagamentos, agenda
+  const doDia = unicosPorId([S.feitasHoje, S.tarefas.filter(t => t.feita || (t.data && t.data <= hoje))]).map(atualiza);
+  const pes = doDia.filter(t => t.area !== 'trabalho'), trab = doDia.filter(t => t.area === 'trabalho');
+  const pend = atual ? S.atrasados.concat(S.despesas.filter(x => !x.pago && x.data <= hoje && !S.atrasados.some(a => a.id === x.id))) : [];
+  const pagosHoje = atual ? S.despesas.filter(x => x.pago && x.pago_em === hoje && x.data <= somaDias(hoje, 31)) : [];
+  const evHoje = eventosEm(hoje), gHoje = googleEm(hoje);
+  const partes = [
+    { nome: 'Tarefas', cls: 'c-verde', total: pes.length, feitas: pes.filter(t => t.feita).length },
+    { nome: 'Trabalho', cls: 'c-laranja', total: trab.length, feitas: trab.filter(t => t.feita).length },
+    { nome: 'Pagamentos', cls: 'c-azul', total: pend.length + pagosHoje.length, feitas: pagosHoje.length }];
+  const T = partes.reduce((a, p) => a + p.total, 0), F = partes.reduce((a, p) => a + p.feitas, 0);
+  const nAg = evHoje.length + gHoje.length;
+  out.push(h('section', { class: 'cartao painel largo', 'aria-label': 'Resumo de hoje' },
+    h('div', null, h('h2', { class: 'dia', text: diaSemana(hoje) }),
+      h('div', { class: 'dia-sub', text: diaMes(hoje) + (nAg ? ' · ' + nAg + (nAg === 1 ? ' marcação' : ' marcações') : '') })),
+    h('div', { class: 'painel-dir' }, anelPainel(partes),
+      h('div', null,
+        h('div', { class: 'pct', text: T ? Math.round(F / T * 100) + '%' : '—' }),
+        h('div', { class: 'pct-sub', text: T ? F + ' de ' + T + ' feitos · ' + (T - F) + ' por fazer' : 'Nada para fazer hoje' }),
+        h('ul', { class: 'cats' }, partes.map(p => h('li', null, h('i', { class: 'dot ' + p.cls, 'aria-hidden': 'true' }), h('span', { text: p.nome }), h('b', { text: p.feitas + '/' + p.total }))),
+          nAg ? h('li', null, h('i', { class: 'dot c-cinza', 'aria-hidden': 'true' }), h('span', { text: 'Agenda' }), h('b', { text: String(nAg) })) : null)))));
+
+  // Semana
+  const seg = inicioSemana(hoje);
+  const semanaEst = unicosPorId([S.semanaT, S.tarefas.filter(t => t.data && t.data >= seg && t.data <= somaDias(seg, 6))]).map(atualiza);
+  out.push(h('div', { class: 'semana largo', role: 'group', 'aria-label': 'Esta semana' }, Array.from({ length: 7 }, (_, i) => {
+    const d = somaDias(seg, i), ts = semanaEst.filter(t => t.data === d);
+    const ds = d.slice(0, 7) === S.mes.slice(0, 7) ? S.despesas.filter(x => x.data === d) : [];
+    const tot = ts.length + ds.length, f = ts.filter(t => t.feita).length + ds.filter(x => x.pago).length;
+    return h('button', { type: 'button', class: 'dia-sem' + (d === hoje ? ' hoje' : ''), 'aria-current': d === hoje ? 'date' : null, onclick: () => abrirDiaNaAgenda(d) },
+      h('span', { class: 'ds-nome', text: semCurto(d) }), ' ',
+      h('span', { class: 'ds-anel' }, anelDia(f, tot), h('span', { class: 'ds-num', text: String(Number(d.slice(8))) })),
+      h('span', { class: 'sr-only', text: ' de ' + fmtDiaMes.format(dataDe(d)).replace(/^\d+ de /, '') + (tot ? ': ' + f + ' de ' + tot + ' feitos' : ': nada marcado') }));
+  })));
+
+  const cards = [];
+  // Hoje (pessoal, pagamentos, agenda, Google)
+  const pesAbertas = pes.filter(t => !t.feita || t.data);
+  const linhasHoje = [].concat(pesAbertas.map(t => linhaTarefa(t)), pend.map(linhaPagar), evHoje.map(linhaItemAgenda), gHoje.map(e => linhaGoogle(e, hoje)));
+  const fHoje = pes.filter(t => t.feita).length;
+  cards.push(cartao('Hoje', pes.length ? h('span', { class: 'c-conta', text: fHoje + '/' + pes.length + ' feitas' }) : null,
+    [linhasHoje.length ? listaIn(linhasHoje) : cVazio('Nada marcado para hoje.')]));
+
+  // Trabalho
+  const trabAbertas = trab.filter(t => !t.feita).sort((a, b) => ordemPrio(a.prioridade) - ordemPrio(b.prioridade) || String(a.hora || '99').localeCompare(String(b.hora || '99')));
+  const fT = trab.filter(t => t.feita).length;
+  cards.push(cartao('Trabalho', h('span', { class: 'c-pct', text: trab.length ? Math.round(fT / trab.length * 100) + '%' : '—' }), [
+    h('div', { class: 'c-sub', text: trab.length ? fT + ' de ' + trab.length + ' feitas hoje' : 'Nada de trabalho para hoje' }),
+    trab.length ? barraFeito(fT, trab.length, fT + ' de ' + trab.length + ' tarefas de trabalho feitas') : null,
+    trabAbertas.length ? listaIn(trabAbertas.slice(0, 4).map(t => linhaTarefa(t))) : null,
+    cAbrir('Abrir Trabalho', () => irPara('trabalho'))]));
+
+  // Próximos 7 dias
+  const prox = [];
+  S.tarefas.filter(t => !t.feita && t.data && t.data > hoje && t.data <= semana).forEach(t => prox.push([t.data, '1', linhaTarefa(t, true)]));
+  if (atual) S.despesas.filter(x => !x.pago && x.data > hoje && x.data <= semana).forEach(x => prox.push([x.data, '0', linhaPagar(x)]));
+  for (let i = 1; i <= 7; i++) {
+    const d = somaDias(hoje, i);
+    eventosEm(d).filter(it => it.k === 0).forEach(it => prox.push([d, '2', linhaEventoDia(it, d)]));
+    googleEm(d).filter(e => e.data === d).forEach(e => prox.push([d, '3', linhaGoogle(e, d, true)]));
+  }
+  prox.sort((a, b) => (a[0] + a[1] < b[0] + b[1] ? -1 : 1));
+  cards.push(cartao('Próximos 7 dias', prox.length ? h('span', { class: 'c-conta', text: String(prox.length) }) : null,
+    [prox.length ? listaIn(prox.map(p => p[2])) : cVazio('Nada nos próximos 7 dias.'),
+      S.google.erro ? h('p', { class: 'hint warn', text: 'Google Calendar: ' + S.google.erro }) : null]));
+
+  // Caixa de entrada
+  const caixa = S.tarefas.filter(t => !t.data && t.area !== 'trabalho');
+  cards.push(cartao('Caixa de entrada' + (caixa.length ? ' (' + caixa.length + ')' : ''), null, [
+    caixa.length ? listaIn(caixa.map(t => linhaTarefa(t))) : cVazio('Vazia. O que ditares no botão Action sem data cai aqui.'),
+    caixa.length > 15 ? h('p', { class: 'hint warn', text: 'A caixa tem ' + caixa.length + ' tarefas: esvazia-a na revisão da semana (dá data, faz ou apaga).' }) : null]));
+
+  // Compras
+  const cmp = S.comprasAbertas || [];
+  cards.push(cartao('Compras', h('span', { class: 'c-conta', text: cmp.length ? cmp.length + ' por comprar' : 'Nada a comprar' }), [
+    cmp.length ? listaIn(cmp.slice(0, 5).map(x => linhaCompra(x))) : cVazio('A lista está vazia.'),
+    cAbrir('Abrir Compras', () => irPara('compras'))]));
+
+  // Registo
+  if (S.registos.length) {
+    cards.push(cartao('Registo', null, [listaIn(S.registos.map(r => h('div', { class: 'lrow' },
+      h('div', { class: 'rmain' }, h('div', { class: 'rtitle small', text: r.texto }), h('div', { class: 'rsub', text: quandoFoi(r.em) + ' · ' + nomeDep(r.departamento) })))))]));
+  }
+  out.push(h('div', { class: 'grade largo' }, cards));
+  if (!S.registos.some(r => r.texto.startsWith('Capturada pelo Atalho'))) {
+    out.push(h('div', { class: 'linha-acoes largo' }, h('button', { type: 'button', class: 'link b', text: 'Configurar o botão Action', onclick: abrirPassosAtalho })));
+  }
+  return out;
+}
+const nomeDep = d => ({ operacoes: 'Operações', financas: 'Finanças', carreira: 'Trabalho', saude: 'Saúde', casa: 'Casa', claude: 'Claude' }[d] || d);
+function abrirDiaNaAgenda(d) {
+  S.diaSel = d;
+  if (mesDe(d) !== S.mes) { S.mes = mesDe(d); S.despesas = []; recarregar(); }
+  irPara('agenda');
+  S.diaSel = d;
+  render();
+}
+
+// ===================== Tarefas (linha e edição) =====================
+function linhaTarefa(t, comDia, extra) {
+  const hoje = hojeISO(), atraso = !t.feita && t.data && t.data < hoje;
+  const partes = [];
+  if (t.data && (atraso || comDia)) partes.push(atraso ? 'Desde ' + diaCurto(t.data) : diaCurto(t.data));
+  if (t.hora) partes.push(String(t.hora).slice(0, 5));
+  if (t.prioridade) partes.push(PRIO[t.prioridade]);
+  return h('div', { class: 'lrow' + (t.feita ? ' feita' : '') },
+    h('button', { type: 'button', class: 'visto' + (t.feita ? ' on' : ''), role: 'checkbox', 'aria-checked': String(!!t.feita),
+      'aria-label': (t.feita ? 'Feita: ' : 'Marcar como feita: ') + t.texto, onclick: () => alternarTarefa(t) }, t.feita ? icon(ICONS.visto) : null),
+    h('button', { type: 'button', class: 'rmain linkrow', onclick: () => abrirTarefa(t) },
+      h('div', { class: 'rtitle', text: t.texto }),
+      partes.length ? h('div', { class: 'rsub' + (atraso ? ' warn' : '') }, t.prioridade ? h('i', { class: 'prio prio-' + t.prioridade, 'aria-hidden': 'true' }) : null, partes.join(' · ')) : null),
+    extra || null);
+}
+function escolhaPrio(atual) {
+  let valor = atual;
+  const ops = [['Alta', 'alta'], ['Média', 'media'], ['Baixa', 'baixa'], ['Nenhuma', null]];
+  const box = h('div', { class: 'chips prioridades', role: 'group', 'aria-label': 'Prioridade' });
+  const btns = ops.map(([l, v]) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(v === valor),
+    onclick: () => { valor = v; btns.forEach((b, i) => b.setAttribute('aria-pressed', String(ops[i][1] === valor))); } },
+  v ? h('i', { class: 'prio prio-' + v, 'aria-hidden': 'true' }) : null, l));
+  box.append(...btns);
+  return { el: box, valor: () => valor };
+}
+function abrirTarefa(t) {
+  const texto = h('input', { class: 'ginput', type: 'text', maxlength: '300', autocapitalize: 'sentences', 'aria-label': 'Tarefa', 'aria-required': 'true', value: t.texto });
+  const data = h('input', { class: 'ginput', type: 'date', 'aria-label': 'Data', value: t.data || '' });
+  const hora = h('input', { class: 'ginput', type: 'time', 'aria-label': 'Hora', value: t.hora ? String(t.hora).slice(0, 5) : '' });
+  const area = escolha([['Pessoal', 'pessoal'], ['Trabalho', 'trabalho']], t.area || 'pessoal', 'Área');
+  const prio = escolhaPrio(t.prioridade || null);
+  let s;
+  s = sheet('Tarefa', [
+    group(grow('Tarefa', texto), grow('Data', data), grow('Hora', hora)),
+    h('h2', { class: 'glabel', text: 'Área' }), area.el,
+    h('h2', { class: 'glabel', text: 'Prioridade', style: 'margin-top:18px' }), prio.el,
+    hint('Sem data, fica na caixa de entrada (pessoal) ou em «Sem data» (trabalho).'),
+    t.data ? h('div', { class: 'linha-acoes' }, h('button', { type: 'button', class: 'link b', text: 'Tirar a data', onclick: () => { data.value = ''; } })) : null,
+    botaoApagar('Apagar tarefa', 'Apagar esta tarefa?', '«' + t.texto + '» sai da lista.', async () => {
+      await q(sb.from('tarefas').delete().eq('id', t.id));
+      S.tarefas = (S.tarefas || []).filter(x => x.id !== t.id);
+      if (S.trab) S.trab = S.trab.filter(x => x.id !== t.id);
+      s.fechar(); render(); toast('Tarefa apagada');
+    }, () => s)
+  ], async () => {
+    const tx = texto.value.trim();
+    if (!tx) return s.erro('Escreve a tarefa.', texto);
+    const novo = { texto: tx, data: data.value || null, hora: hora.value || null, area: area.valor(), prioridade: prio.valor() };
+    await q(sb.from('tarefas').update(novo).eq('id', t.id));
+    Object.assign(t, novo);
+    [S.tarefas, S.trab, S.semanaT, S.feitasHoje].forEach(l => (l || []).forEach(x => { if (x !== t && x.id === t.id) Object.assign(x, novo); }));
+    render(); toast('Tarefa guardada');
+  });
+}
+async function alternarTarefa(t) {
+  try {
+    const v = !t.feita;
+    await q(sb.from('tarefas').update({ feita: v }).eq('id', t.id));
+    [S.tarefas, S.trab, S.semanaT, S.feitasHoje].forEach(l => (l || []).forEach(x => { if (x.id === t.id) x.feita = v; }));
+    t.feita = v;
+    if (v && S.feitasHoje && !S.feitasHoje.some(x => x.id === t.id)) S.feitasHoje.push(t);
+    render();
+    toast(v ? 'Feita · ' + t.texto : 'Voltou à lista');
+    (S.tab === 'trabalho' ? carregarTrabalho() : carregarHoje()).then(render);
+  } catch (e) { erro(e); }
+}
+async function capturarNaApp(inp, btn) {
+  const tx = inp.value.trim();
+  if (!tx) { inp.focus(); return; }
+  btn.disabled = true;
+  try {
+    const t = await q(sb.rpc('nova_tarefa', { p_texto: tx }));
+    S.capturaTxt = '';
+    S.tarefas = (S.tarefas || []).concat([t]);
+    render();
+    toast((t.area === 'trabalho' ? 'Trabalho · ' : '') + (t.data ? 'Guardada para ' + (t.data === hojeISO() ? 'hoje' : diaCurto(t.data)) : t.area === 'trabalho' ? 'sem data' : 'Na caixa de entrada'));
+    const novo = document.getElementById('captura'); if (novo) novo.focus();
+    carregarHoje().then(render);
+  } catch (e) { erro(e); btn.disabled = false; }
+}
+
+// ===================== Trabalho =====================
+async function carregarTrabalho() {
+  const dia = S.trabDia || hojeISO(), seg = inicioSemana(dia);
+  try {
+    const r = await Promise.all([
+      q(sb.from('tarefas').select('*').eq('area', 'trabalho').eq('feita', false).order('data').order('id')),
+      q(sb.from('tarefas').select('*').eq('area', 'trabalho').eq('feita', true).gte('data', somaDias(seg, -7)).lte('data', somaDias(seg, 14)))
+    ]);
+    S.trab = unicosPorId([r[1], r[0]]);
+  } catch (e) { erro(e); if (!S.trab) S.trab = []; }
+}
+const ordemTrab = (a, b) => String(a.hora || '99').localeCompare(String(b.hora || '99')) || ordemPrio(a.prioridade) - ordemPrio(b.prioridade) || a.id - b.id;
+function mudarDiaTrab(n) { S.trabDia = somaDias(S.trabDia || hojeISO(), n); render(); carregarTrabalho().then(render); }
+function viewTrabalho() {
+  if (!S.trabDia) S.trabDia = hojeISO();
+  if (!S.trab) return carregando();
+  const dia = S.trabDia, hoje = hojeISO(), semana = S.trabVista === 'semana';
+  const passo = semana ? 7 : 1;
+  const titulo = semana ? 'Semana de ' + diaCurto(inicioSemana(dia)) : (dia === hoje ? 'Hoje, ' + diaMes(dia) : diaSemana(dia) + ', ' + diaMes(dia));
+  const out = [h('div', { class: 'sub-top largo', style: 'margin:0 0 4px' },
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'Vista' }, [['dia', 'Dia'], ['semana', 'Semana']].map(([k, l]) => h('button', {
+      type: 'button', text: l, 'aria-pressed': String((S.trabVista || 'dia') === k), onclick: () => { S.trabVista = k; render(); } }))),
+    h('div', { class: 'mesnav' },
+      h('button', { type: 'button', class: 'navbtn', 'aria-label': semana ? 'Semana anterior' : 'Dia anterior', text: '‹', onclick: () => mudarDiaTrab(-passo) }),
+      h('span', { class: 'mesnome', text: titulo }),
+      h('button', { type: 'button', class: 'navbtn', 'aria-label': semana ? 'Semana seguinte' : 'Dia seguinte', text: '›', onclick: () => mudarDiaTrab(passo) })),
+    dia !== hoje ? h('button', { type: 'button', class: 'pilula', text: 'Hoje', onclick: () => { S.trabDia = hoje; render(); carregarTrabalho().then(render); } }) : null)];
+  if (semana) return out.concat(viewSemanaTrab());
+
+  const doDia = S.trab.filter(t => t.data === dia).sort(ordemTrab);
+  const f = doDia.filter(t => t.feita).length;
+  const inp = h('input', { id: 'nova-trab', class: 'campo', type: 'text', maxlength: '300', autocapitalize: 'sentences', enterkeyhint: 'done', placeholder: 'Adicionar tarefa', 'aria-label': 'Nova tarefa de trabalho' });
+  const hora = h('input', { class: 'campo', type: 'time', 'aria-label': 'Hora (opcional)' });
+  const prio = escolhaPrio('media');
+  const btn = h('button', { type: 'submit', class: 'btn-preto largo', text: 'Adicionar tarefa' });
+  const form = h('form', { onsubmit: async e => {
+    e.preventDefault();
+    const tx = inp.value.trim();
+    if (!tx) { inp.focus(); return; }
+    btn.disabled = true;
+    try {
+      const r = await q(sb.from('tarefas').insert({ texto: tx.slice(0, 300), data: dia, area: 'trabalho', prioridade: prio.valor(), hora: hora.value || null }).select());
+      S.trab.push(Array.isArray(r) ? r[0] : r);
+      render(); toast('Tarefa adicionada');
+      const n = document.getElementById('nova-trab'); if (n) n.focus();
+    } catch (er) { erro(er); btn.disabled = false; }
+  } }, h('div', { class: 'form-tarefa' }, inp, hora), prio.el, btn);
+  const cDia = cartao(dia === hoje ? 'Agenda de hoje' : 'Agenda do dia', h('span', { class: 'c-conta', text: f + '/' + doDia.length + ' feitas' }), [
+    form, doDia.length ? listaIn(doDia.map(t => linhaTarefa(t))) : cVazio('Nada planeado. Junta uma tarefa acima.')]);
+
+  const trans = S.trab.filter(t => !t.feita && t.data && t.data < dia).sort((a, b) => (a.data < b.data ? -1 : 1));
+  const cTrans = cartao('Transitadas', trans.length ? h('button', { type: 'button', class: 'pilula', text: 'Mover todas para ' + (dia === hoje ? 'hoje' : diaCurto(dia)), onclick: () => moverTarefas(trans, dia) }) : null, [
+    trans.length ? listaIn(trans.map(t => linhaTarefa(t, false, h('button', { type: 'button', class: 'mini', text: dia === hoje ? 'Hoje' : diaCurto(dia), 'aria-label': 'Passar para ' + (dia === hoje ? 'hoje' : diaCurto(dia)) + ': ' + t.texto, onclick: () => moverTarefas([t], dia) })))) : cVazio('Nada atrasado.')]);
+  const prox = S.trab.filter(t => !t.feita && t.data && t.data > dia && t.data <= somaDias(dia, 7)).sort((a, b) => (a.data + (a.hora || '') < b.data + (b.hora || '') ? -1 : 1));
+  const cProx = cartao('Próximos 7 dias', h('span', { class: 'c-conta', text: String(prox.length) }), [prox.length ? listaIn(prox.map(t => linhaTarefa(t, true))) : cVazio('Nada planeado para os próximos 7 dias.')]);
+  const semData = S.trab.filter(t => !t.feita && !t.data);
+  const cSem = semData.length ? cartao('Sem data', h('span', { class: 'c-conta', text: String(semData.length) }), [listaIn(semData.map(t => linhaTarefa(t)))]) : null;
+  out.push(h('div', { class: 'colunas largo' }, h('div', { class: 'col' }, cDia), h('div', { class: 'col' }, cTrans, cProx, cSem)));
+  out.push(hint('Toca no círculo para marcar. Toca na tarefa para mudar a hora, o dia, a prioridade ou apagar. No botão Action, começa por «trabalho» (ex.: «trabalho: ligar ao cliente amanhã»).'));
+  return out;
+}
+function viewSemanaTrab() {
+  const seg = inicioSemana(S.trabDia), hoje = hojeISO();
+  return [h('div', { class: 'grade largo' }, Array.from({ length: 7 }, (_, i) => {
+    const d = somaDias(seg, i), ts = S.trab.filter(t => t.data === d).sort(ordemTrab), f = ts.filter(t => t.feita).length;
+    return cartao(semCurto(d) + ', ' + diaCurto(d) + (d === hoje ? ' · hoje' : ''), h('span', { class: 'c-conta', text: f + '/' + ts.length }), [
+      ts.length ? listaIn(ts.map(t => linhaTarefa(t))) : cVazio('Livre.'),
+      cAbrir('Abrir o dia', () => { S.trabDia = d; S.trabVista = 'dia'; render(); })]);
+  }))];
+}
+async function moverTarefas(lista, dia) {
+  try {
+    for (const t of lista) await q(sb.from('tarefas').update({ data: dia }).eq('id', t.id));
+    lista.forEach(t => { t.data = dia; });
+    render(); toast(lista.length === 1 ? 'Passou para ' + (dia === hojeISO() ? 'hoje' : diaCurto(dia)) : lista.length + ' tarefas passaram para ' + (dia === hojeISO() ? 'hoje' : diaCurto(dia)));
+  } catch (e) { erro(e); }
+}
+
+// ===================== Compras =====================
+async function carregarCompras() {
+  try { S.compras = (await q(sb.from('compras').select('*').order('comprado').order('criada_em'))) || []; }
+  catch (e) { erro(e); if (!S.compras) S.compras = []; }
+}
+function linhaCompra(x) {
+  return h('div', { class: 'lrow' + (x.comprado ? ' feita' : '') },
+    h('button', { type: 'button', class: 'visto' + (x.comprado ? ' on' : ''), role: 'checkbox', 'aria-checked': String(!!x.comprado),
+      'aria-label': (x.comprado ? 'Comprado: ' : 'Marcar como comprado: ') + x.nome, onclick: () => alternarCompra(x) }, x.comprado ? icon(ICONS.visto) : null),
+    h('button', { type: 'button', class: 'rmain linkrow', onclick: () => abrirCompra(x) },
+      h('div', { class: 'rtitle', text: x.nome }),
+      x.quantidade ? h('div', { class: 'rsub', text: x.quantidade }) : null));
+}
+async function alternarCompra(x) {
+  try {
+    const v = !x.comprado;
+    await q(sb.from('compras').update({ comprado: v }).eq('id', x.id));
+    [S.compras, S.comprasAbertas].forEach(l => (l || []).forEach(y => { if (y.id === x.id) y.comprado = v; }));
+    x.comprado = v;
+    render(); toast(v ? 'No carrinho · ' + x.nome : 'Voltou à lista');
+  } catch (e) { erro(e); }
+}
+function abrirCompra(x) {
+  const nome = h('input', { class: 'ginput', type: 'text', maxlength: '80', autocapitalize: 'sentences', 'aria-label': 'Artigo', 'aria-required': 'true', value: x.nome });
+  const qtd = h('input', { class: 'ginput', type: 'text', maxlength: '20', 'aria-label': 'Quantidade', placeholder: 'ex.: 2 ou 1 kg', value: x.quantidade || '' });
+  let s;
+  s = sheet('Artigo', [group(grow('Artigo', nome), grow('Quantidade', qtd)),
+    botaoApagar('Apagar artigo', 'Apagar este artigo?', '«' + x.nome + '» sai da lista.', async () => {
+      await q(sb.from('compras').delete().eq('id', x.id));
+      S.compras = (S.compras || []).filter(y => y.id !== x.id);
+      S.comprasAbertas = (S.comprasAbertas || []).filter(y => y.id !== x.id);
+      s.fechar(); render(); toast('Artigo apagado');
+    }, () => s)], async () => {
+    const n = nome.value.trim();
+    if (!n) return s.erro('Escreve o artigo.', nome);
+    const novo = { nome: n, quantidade: qtd.value.trim() || null };
+    await q(sb.from('compras').update(novo).eq('id', x.id));
+    Object.assign(x, novo); render(); toast('Guardado');
+  });
+}
+function viewCompras() {
+  if (!S.compras) return carregando();
+  const abertas = S.compras.filter(x => !x.comprado), feitas = S.compras.filter(x => x.comprado);
+  const nome = h('input', { id: 'nova-compra', class: 'campo', type: 'text', maxlength: '80', autocapitalize: 'sentences', enterkeyhint: 'done', placeholder: 'Adicionar artigo', 'aria-label': 'Artigo' });
+  const qtd = h('input', { class: 'campo', type: 'text', maxlength: '20', placeholder: 'Qtd.', 'aria-label': 'Quantidade' });
+  const btn = h('button', { type: 'submit', class: 'btn-preto largo', text: 'Adicionar' });
+  const form = h('form', { onsubmit: async e => {
+    e.preventDefault();
+    const n = nome.value.trim();
+    if (!n) { nome.focus(); return; }
+    btn.disabled = true;
+    try {
+      const r = await q(sb.from('compras').insert({ nome: n.slice(0, 80), quantidade: qtd.value.trim() || null, casal_id: S.casal ? S.casal.id : null }).select());
+      S.compras.push(Array.isArray(r) ? r[0] : r);
+      render(); toast('Na lista · ' + n);
+      const c = document.getElementById('nova-compra'); if (c) c.focus();
+    } catch (er) { erro(er); btn.disabled = false; }
+  } }, h('div', { class: 'form-compra' }, nome, qtd), btn);
+  const out = [h('div', { class: 'colunas largo' },
+    h('div', { class: 'col' }, cartao('Lista', h('span', { class: 'c-conta', text: abertas.length ? abertas.length + ' por comprar' : 'Tudo comprado' }), [
+      form, abertas.length ? listaIn(abertas.map(linhaCompra)) : cVazio('Nada por comprar.')])),
+    h('div', { class: 'col' }, cartao('No carrinho', feitas.length ? h('button', { type: 'button', class: 'pilula', text: 'Limpar', onclick: limparComprados }) : null, [
+      feitas.length ? listaIn(feitas.map(linhaCompra)) : cVazio('O que marcares aparece aqui até limpares.')])))];
+  out.push(hint(S.casal ? 'Lista partilhada com ' + ELA() + ': o que um junta, o outro vê.' : 'Só tua. Quando criares o casal em Dinheiro › Em comum, os artigos novos passam a ser partilhados.'));
+  return out;
+}
+async function limparComprados() {
+  const feitas = (S.compras || []).filter(x => x.comprado);
+  if (!feitas.length) return;
+  if (!(await confirmar('Limpar o carrinho?', feitas.length + (feitas.length === 1 ? ' artigo comprado sai' : ' artigos comprados saem') + ' da lista.', 'Limpar'))) return;
+  try {
+    await q(sb.from('compras').delete().eq('comprado', true));
+    S.compras = S.compras.filter(x => !x.comprado);
+    render(); toast('Carrinho limpo');
+  } catch (e) { erro(e); }
+}
+
+// ===================== Notas =====================
+async function carregarNotas() {
+  try { S.notas = (await q(sb.from('notas').select('*').order('atualizada_em', { ascending: false }))) || []; }
+  catch (e) { erro(e); if (!S.notas) S.notas = []; }
+}
+async function novaNota() {
+  try {
+    if (S.tab !== 'notas') irPara('notas');
+    const r = await q(sb.from('notas').insert({ titulo: '', corpo: '' }).select());
+    const n = Array.isArray(r) ? r[0] : r;
+    S.notas = [n].concat(S.notas || []);
+    S.notaSel = n.id;
+    render();
+    const t = document.querySelector('.nota-titulo'); if (t) t.focus();
+  } catch (e) { erro(e); }
+}
+let notaTimer = null, notaPend = null;
+async function gravarNota() {
+  clearTimeout(notaTimer);
+  const p = notaPend; notaPend = null;
+  if (!p) return;
+  const est = document.querySelector('.nota-estado');
+  try {
+    await q(sb.from('notas').update({ titulo: p.titulo, corpo: p.corpo }).eq('id', p.id));
+    if (est) est.textContent = 'Guardado';
+  } catch (e) { if (est) est.textContent = 'Não guardado'; erro(e); }
+}
+function viewNotas() {
+  if (!S.notas) return carregando();
+  const sel = S.notas.find(n => n.id === S.notaSel) || null;
+  const resumo = n => (n.corpo || '').split('\n').find(l => l.trim()) || 'Sem texto';
+  const lista = h('section', { class: 'cartao notas-lista' },
+    h('div', { class: 'c-topo' }, h('h2', { class: 'c-titulo', text: 'Páginas' }),
+      h('button', { type: 'button', class: 'pilula', text: '+ Nova', 'aria-label': 'Nova página', onclick: novaNota })),
+    S.notas.length ? S.notas.map(n => h('button', { type: 'button', class: 'nota-item', 'data-id': String(n.id), 'aria-current': String(!!sel && sel.id === n.id),
+      onclick: () => { gravarNota(); S.notaSel = n.id; render(); } },
+    h('div', { class: 'rtitle', text: n.titulo || 'Sem título' }),
+    h('div', { class: 'rsub', text: diaCurto(iso(new Date(n.atualizada_em))) + ' · ' + resumo(n) }))) : cVazio('Ainda não tens páginas. Cria a primeira: ideias, o dossier para março, o que quiseres.'));
+  let editor;
+  if (sel) {
+    const est = h('span', { class: 'nota-estado', 'aria-live': 'polite', text: '' });
+    const tit = h('input', { class: 'nota-titulo', type: 'text', maxlength: '120', placeholder: 'Sem título', 'aria-label': 'Título', value: sel.titulo });
+    const corpo = h('textarea', { class: 'nota-corpo', maxlength: '20000', placeholder: 'Começa a escrever…', 'aria-label': 'Texto' });
+    corpo.value = sel.corpo;
+    const mudou = () => {
+      sel.titulo = tit.value; sel.corpo = corpo.value; sel.atualizada_em = new Date().toISOString();
+      notaPend = { id: sel.id, titulo: sel.titulo, corpo: sel.corpo };
+      est.textContent = 'A guardar…';
+      const item = document.querySelector('.nota-item[data-id="' + sel.id + '"] .rtitle'); if (item) item.textContent = sel.titulo || 'Sem título';
+      clearTimeout(notaTimer); notaTimer = setTimeout(gravarNota, 700);
+    };
+    tit.addEventListener('input', mudou); corpo.addEventListener('input', mudou);
+    tit.addEventListener('blur', gravarNota); corpo.addEventListener('blur', gravarNota);
+    editor = h('section', { class: 'cartao nota-ed', 'aria-label': 'Página' },
+      h('div', { class: 'nota-barra' },
+        h('button', { type: 'button', class: 'voltar', onclick: () => { gravarNota(); S.notaSel = null; render(); } }, h('span', { 'aria-hidden': 'true', text: '‹' }), 'Páginas'),
+        est,
+        h('button', { type: 'button', class: 'mini', text: 'Apagar', onclick: async () => {
+          if (!(await confirmar('Apagar esta página?', '«' + (sel.titulo || 'Sem título') + '» desaparece de vez.', 'Apagar'))) return;
+          try { clearTimeout(notaTimer); notaPend = null; await q(sb.from('notas').delete().eq('id', sel.id)); S.notas = S.notas.filter(n => n.id !== sel.id); S.notaSel = null; render(); toast('Página apagada'); }
+          catch (e) { erro(e); }
+        } })),
+      tit, corpo);
+  } else editor = h('section', { class: 'cartao nota-ed vazio' }, cVazio('Escolhe uma página ou cria uma nova.'));
+  return [h('div', { class: 'notas-grid largo' + (sel ? ' com-sel' : '') }, lista, editor)];
+}
+
+// ===================== Dinheiro: resumo como no painel =====================
+function segDinheiro() {
+  return h('div', { class: 'seg', role: 'group', 'aria-label': 'Dinheiro' }, DIN.map(k => h('button', {
+    type: 'button', text: NOMES_DIN[k], 'aria-pressed': String(S.tab === k), onclick: () => irPara(k) })));
+}
+function resumoDinheiro() {
+  const atual = S.mes === mesAtual(), hoje = hojeISO();
+  const gastos = S.despesas.filter(x => x.categoria !== 'Poupança');
+  const pessoais = gastos.filter(x => !comum(x)), comuns = gastos.filter(comum);
+  const cats = {};
+  gastos.forEach(x => { const c = x.categoria || 'Sem categoria'; cats[c] = (cats[c] || 0) + minhaParte(x); });
+  const porCat = Object.keys(cats).map(c => [c, r2(cats[c])]).filter(c => c[1] > 0).sort((a, b) => b[1] - a[1]);
+  const top = porCat.slice(0, 5), resto = r2(soma(porCat.slice(5), c => c[1]));
+  const partes = top.map((c, i) => ({ nome: c[0], v: c[1], cls: CORES[i] })).concat(resto > 0 ? [{ nome: 'Outras', v: resto, cls: 'c-cinza' }] : []);
+  const total = soma(gastos, minhaParte);
+  S.coresCat = {}; partes.forEach(p => { S.coresCat[p.nome] = p.cls; });
+  const cGasto = cartao('Gasto em ' + mesMin(S.mes), null, [
+    h('div', { class: 'k', text: 'A tua parte' }),
+    h('div', { class: 'big', text: fmt(total) }),
+    h('div', { class: 'c-sub', text: 'Só teus ' + fmt(soma(pessoais, x => x.valor)) + (S.casal || comuns.length ? ' · em comum ' + fmt(soma(comuns, minhaParte)) : '') }),
+    partes.length ? progresso(partes, 'Gasto por categoria') : null,
+    partes.length ? h('div', { class: 'legenda2' }, partes.map(p => h('span', null, h('i', { class: 'dot ' + p.cls, 'aria-hidden': 'true' }), p.nome + ' ', h('b', { text: fmtC(p.v) })))) : null], 'span2');
+
+  const porPagar = (atual ? S.atrasados : []).concat(S.despesas.filter(x => !x.pago));
+  const atraso = porPagar.filter(x => x.data < hoje);
+  const contas = S.despesas.filter(x => x.recorrente_id), pagas = contas.filter(x => x.pago).length;
+  const cContas = cartao('Contas do mês', contas.length ? h('span', { class: 'c-conta', text: pagas + '/' + contas.length + ' pagas' }) : null, [
+    h('div', { class: 'k', text: 'Por pagar' + (atual ? '' : ' em ' + mesMin(S.mes)) }),
+    h('div', { class: 'big' + (atraso.length ? ' neg' : ''), text: fmt(soma(porPagar, x => x.valor)) }),
+    h('div', { class: 'c-sub', text: porPagar.length ? porPagar.length + (porPagar.length === 1 ? ' pagamento' : ' pagamentos') + (atraso.length ? ' · ' + atraso.length + ' em atraso' : '') : 'Está tudo pago.' }),
+    contas.length ? barraFeito(pagas, contas.length, pagas + ' de ' + contas.length + ' contas fixas pagas') : null]);
+
+  const meta = Number(S.config && S.config.meta_poupanca) || 0;
+  const poup = soma(S.despesas.filter(x => x.categoria === 'Poupança'), minhaParte);
+  const temCat = listaCats().includes('Poupança');
+  const cPoup = meta ? cartao('Fundo de emergência', h('span', { class: 'c-conta', text: fmtC(poup) + ' de ' + fmtC(meta) }), [
+    h('div', { class: 'big', text: (poup >= meta ? '100' : String(Math.floor(poup / meta * 100))) + '%' }),
+    h('div', { class: 'c-sub', text: poup >= meta ? 'Meta de ' + mesMin(S.mes) + ' cumprida.' : 'Faltam ' + fmt(meta - poup) + ' este mês.' }),
+    barraFeito(Math.min(poup, meta), meta, fmtC(poup) + ' de ' + fmtC(meta) + ' este mês'),
+    temCat ? h('p', { class: 'c-vazio', text: 'Regista a transferência para o fundo como despesa da categoria Poupança. Não conta como gasto.' })
+      : h('button', { type: 'button', class: 'mini', style: 'margin-top:10px', text: 'Criar a categoria Poupança', onclick: criarPoupanca })]) : null;
+  return h('div', { class: 'grade largo', style: 'margin-top:4px' }, cGasto, cContas, cPoup);
+}
+async function criarPoupanca() {
+  try { await q(sb.from('categorias').insert({ nome: 'Poupança' })); await carregarCategorias(); render(); toast('Categoria Poupança criada'); }
+  catch (e) { erro(e); }
+}
+
 // ===================== Estrutura =====================
 function mesNav() {
   const max = addMes(mesAtual(), 1);
@@ -1537,12 +1972,18 @@ async function mudarMes(n) {
   await recarregar();
 }
 function irPara(t) {
-  if ((t === 'fixas' || t === 'ajustes') && TABS.includes(S.tab)) S.voltar = S.tab;
+  if (t === 'dinheiro') t = S.dinSub || 'pagar';
+  if (DIN.includes(t)) S.dinSub = t;
+  if ((t === 'fixas' || t === 'ajustes') && (TABS.includes(S.tab) || DIN.includes(S.tab))) S.voltar = S.tab;
+  if (S.tab === 'notas' && t !== 'notas') gravarNota();
   S.tab = t;
   window.scrollTo(0, 0);
   render();
   if (t === 'fixas') carregarFixas().then(render);
   if (t === 'inquilinos') carregarImoveis().then(render);
+  if (t === 'trabalho') carregarTrabalho().then(render);
+  if (t === 'compras') carregarCompras().then(render);
+  if (t === 'notas') carregarNotas().then(render);
   if (t === 'hoje') {
     if (S.tarefas) S.tarefas = S.tarefas.filter(x => !x.feita);   // as feitas saem quando voltas ao ecrã
     if (S.mes !== mesAtual()) { S.mes = mesAtual(); S.despesas = []; recarregar(); }
@@ -1551,22 +1992,26 @@ function irPara(t) {
 }
 function render() {
   if (!S.user || S.bloqueado) return;
-  const views = { hoje: viewHoje, pagar: viewPagar, despesas: viewDespesas, comum: viewComum, inquilinos: viewInquilinos, agenda: viewAgenda, fixas: viewFixas, ajustes: viewAjustes };
-  const acoes = { hoje: () => { const c = document.getElementById('captura'); if (c) c.focus(); }, pagar: () => abrirDespesa(), despesas: () => abrirDespesa(), comum: S.casal ? () => abrirDespesa(null, { comum: true }) : null, inquilinos: null, agenda: () => abrirEvento(null, S.diaSel), fixas: () => abrirFixa() };
-  const rotulos = { hoje: 'Nova tarefa', pagar: 'Nova despesa', despesas: 'Nova despesa', comum: 'Nova despesa em comum', inquilinos: 'Novo recebimento', agenda: 'Novo evento', fixas: 'Nova despesa fixa' };
+  const views = { hoje: viewHoje, trabalho: viewTrabalho, compras: viewCompras, notas: viewNotas, pagar: viewPagar, despesas: viewDespesas, comum: viewComum, inquilinos: viewInquilinos, agenda: viewAgenda, fixas: viewFixas, ajustes: viewAjustes };
+  const foca = id => () => { const c = document.getElementById(id); if (c) c.focus(); };
+  const acoes = { hoje: foca('captura'), trabalho: () => { if (S.trabVista === 'semana') { S.trabVista = 'dia'; render(); } foca('nova-trab')(); }, compras: foca('nova-compra'), notas: novaNota, pagar: () => abrirDespesa(), despesas: () => abrirDespesa(), comum: S.casal ? () => abrirDespesa(null, { comum: true }) : null, inquilinos: null, agenda: () => abrirEvento(null, S.diaSel), fixas: () => abrirFixa() };
+  const rotulos = { hoje: 'Nova tarefa', trabalho: 'Nova tarefa de trabalho', compras: 'Novo artigo', notas: 'Nova página', pagar: 'Nova despesa', despesas: 'Nova despesa', comum: 'Nova despesa em comum', inquilinos: 'Novo recebimento', agenda: 'Novo evento', fixas: 'Nova despesa fixa' };
   const botoes = h('div', { class: 'acts' },
-    S.tab === 'pagar' || S.tab === 'hoje' ? h('button', { class: 'gearbtn', type: 'button', 'aria-label': 'Ajustes', onclick: () => irPara('ajustes') }, icon(ICONS.ajustes)) : null,
+    S.tab === 'hoje' || DIN.includes(S.tab) ? h('button', { class: 'gearbtn', type: 'button', 'aria-label': 'Ajustes', onclick: () => irPara('ajustes') }, icon(ICONS.ajustes)) : null,
     S.tab === 'despesas' || S.tab === 'pagar' ? h('button', { class: 'gearbtn', type: 'button', 'aria-label': 'Despesas fixas', onclick: () => irPara('fixas') }, icon(ICONS.fixas)) : null,
-    S.tab === 'ajustes' ? h('button', { class: 'link b', type: 'button', text: 'Fechar', onclick: () => irPara(S.voltar || 'pagar') }) : null,
-    S.tab === 'fixas' ? h('button', { class: 'link b', type: 'button', text: 'Fechar', onclick: () => irPara(S.voltar || 'pagar') }) : null,
+    S.tab === 'ajustes' ? h('button', { class: 'link b', type: 'button', text: 'Fechar', onclick: () => irPara(S.voltar || 'hoje') }) : null,
+    S.tab === 'fixas' ? h('button', { class: 'link b', type: 'button', text: 'Fechar', onclick: () => irPara(S.voltar || 'hoje') }) : null,
     acoes[S.tab] ? h('button', { class: 'addbtn', type: 'button', text: '+', 'aria-label': rotulos[S.tab], onclick: acoes[S.tab] }) : null);
+  const din = DIN.includes(S.tab);
   const header = h('header', { class: 'top' },
-    h('div', { class: 'toprow' }, h('h1', { text: TITULOS[S.tab] }), botoes),
-    (S.tab === 'pagar' || S.tab === 'despesas' || S.tab === 'comum' || S.tab === 'inquilinos' || S.tab === 'agenda') ? mesNav() : null);
+    h('div', { class: 'toprow' }, h('h1', { text: din ? 'Dinheiro' : TITULOS[S.tab] }), botoes),
+    din ? h('div', { class: 'sub-top' }, segDinheiro(), mesNav()) : S.tab === 'agenda' ? h('div', { class: 'sub-top' }, mesNav()) : null);
   const main = h('main', { 'aria-busy': S.loading ? 'true' : 'false' }, views[S.tab]());
-  const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Separadores' }, TABS.map(t => h('button', {
-    type: 'button', class: 'tab' + (S.tab === t ? ' on' : ''), 'aria-current': S.tab === t ? 'page' : null, onclick: () => irPara(t)
-  }, icon(ICONS[t]), h('span', { text: TITULOS[t] }))));
+  const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Separadores' }, TABS.map(t => {
+    const on = S.tab === t || (t === 'dinheiro' && din);
+    return h('button', { type: 'button', class: 'tab' + (on ? ' on' : ''), 'aria-current': on ? 'page' : null, onclick: () => irPara(t) },
+      icon(ICONS[t]), h('span', { text: TITULOS[t] }));
+  }));
   const focoCaptura = document.activeElement && document.activeElement.id === 'captura';
   app.replaceChildren(header, main, tabbar);
   if (focoCaptura) { const c = document.getElementById('captura'); if (c) { c.focus(); c.setSelectionRange(c.value.length, c.value.length); } }
@@ -1749,6 +2194,7 @@ sb.auth.onAuthStateChange(ev => {
   if (ev === 'SIGNED_OUT') {
     S.user = null; S.config = null; S.despesas = []; S.atrasados = []; S.fixas = []; S.eventos = []; S.acertos = []; S.casal = null; S.imoveis = null; S.inquilinos = []; S.receb = []; S.despImovel = []; S.imovelSel = null; S.diaSel = null;
     S.tarefas = null; S.registos = []; S.eventosSemana = []; S.capturaTxt = ''; limparGoogle();
+    S.feitasHoje = []; S.semanaT = []; S.comprasAbertas = []; S.trab = null; S.trabDia = null; S.compras = null; S.notas = null; S.notaSel = null; S.dinSub = 'pagar';
     S.bloqueado = false;
     setTimeout(() => renderLogin(false), 0);
   }

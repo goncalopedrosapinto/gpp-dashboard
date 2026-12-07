@@ -648,4 +648,56 @@ do $$ begin
 end $$;
 reset role;
 
+\echo '--- T22: tarefas de trabalho, notas, compras partilhadas e meta de poupanca ---'
+set role authenticated;
+set request.jwt.claim.sub = '55555555-5555-5555-5555-555555555555';
+do $$ declare t tarefas; s record; begin
+  s := separar_area('trabalho: ligar ao cliente amanhã');
+  if s.area <> 'trabalho' or s.texto <> 'Ligar ao cliente amanhã' then raise exception 'T22 falhou: separar_area %', s; end if;
+  s := separar_area('Work rever margens');
+  if s.area <> 'trabalho' or s.texto <> 'Rever margens' then raise exception 'T22 falhou: work %', s; end if;
+  s := separar_area('trabalhos de casa');
+  if s.area <> 'pessoal' then raise exception 'T22 falhou: «trabalhos» não é prefixo'; end if;
+  t := nova_tarefa('Trabalho: enviar proposta sexta');
+  if t.area <> 'trabalho' or t.texto <> 'Enviar proposta sexta' or t.data is null then raise exception 'T22 falhou: nova_tarefa trabalho %', t; end if;
+  insert into tarefas (texto, data, area, prioridade, hora) values ('Reunião de stock', hoje_lisboa(), 'trabalho', 'alta', '09:30') returning * into t;
+  begin insert into tarefas (texto, prioridade) values ('x', 'urgente'); raise exception 'T22 falhou: prioridade inválida';
+  exception when check_violation then null; end;
+  update tarefas set feita = true where id = t.id;
+  if not exists (select 1 from registos where departamento = 'carreira' and texto = 'Feita: Reunião de stock') then raise exception 'T22 falhou: registo de trabalho vai para Carreira'; end if;
+  insert into notas (titulo, corpo) values ('Dossier março', 'Vendas acima do orçamento');
+  update notas set corpo = corpo || ' em novembro' where titulo = 'Dossier março';
+  if (select atualizada_em < now() - interval '1 minute' from notas where titulo = 'Dossier março') then raise exception 'T22 falhou: atualizada_em'; end if;
+  insert into compras (casal_id, nome, quantidade) values (current_setting('t.casal')::bigint, 'Leite', '2');
+  insert into compras (nome) values ('Lâminas');   -- só minha
+  if (select meta_poupanca from config) <> 500 then raise exception 'T22 falhou: meta por defeito'; end if;
+end $$;
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '66666666-6666-6666-6666-666666666666';
+do $$ begin
+  if (select count(*) from compras) <> 1 then raise exception 'T22 falhou: a Bia vê % compras (devia ver só a partilhada)', (select count(*) from compras); end if;
+  update compras set comprado = true where nome = 'Leite';
+  if (select comprado_em from compras where nome = 'Leite') is null then raise exception 'T22 falhou: comprado_em'; end if;
+  if exists (select 1 from notas) or exists (select 1 from tarefas where area = 'trabalho') then raise exception 'T22 falhou: a Bia vê notas ou trabalho do Gonçalo'; end if;
+end $$;
+set request.jwt.claim.sub = '77777777-7777-7777-7777-777777777777';
+do $$ begin
+  if exists (select 1 from compras) then raise exception 'T22 falhou: estranho vê compras do casal'; end if;
+end $$;
+reset role;
+set role anon;
+select capturar(:'tk55', 'trabalho: ligar ao stand de Viseu amanhã') as r22 \gset
+select :'r22' = 'Trabalho: para amanhã' as r22ok \gset
+\if :r22ok
+\else
+  \echo 'T22 falhou: atalho de trabalho'
+  select 1/0;
+\endif
+reset role;
+do $$ begin
+  if not exists (select 1 from tarefas where texto = 'Ligar ao stand de Viseu amanhã' and area = 'trabalho' and origem = 'atalho') then raise exception 'T22 falhou: tarefa de trabalho pelo atalho'; end if;
+  raise notice 'trabalho, notas e compras: OK';
+end $$;
+
 \echo 'TODOS OS TESTES PASSARAM'
