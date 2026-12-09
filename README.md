@@ -41,7 +41,8 @@ A app abre no **Início**: um botão grande, quadrado de cantos redondos, por m�
 **Despesas** (`arr_despesas`): Data · Mês (auto) · Categoria · Descrição · Valor · Notas. Contam no mês da data.
 
 **Mensal** (`arr_meses` guarda só o que se escreve: % renda, valor recebido, data, notas)
-- 24 meses a partir do mês de início do contrato (sem data: dez 2026), mais os que faltarem até hoje.
+- Meses do mês de início ao mês do fim do contrato (sem início: dez 2026; sem fim: 12 meses).
+- Vista em resumo (v5.2): Mês · Pagamento · Resultado · Acumulado; tocar num mês expande todas as colunas e tem «Editar». «Ver tabela completa» mostra as 25 colunas do Excel. Os totais ficam no fim.
 - Renda devida = renda base × % renda.
 - Pagamento: sem valor recebido → *Isento* (devida = 0), *Em atraso* (hoje depois do dia limite) ou *Por vencer*; com valor → *Certo* (|recebido − devida| < 0,005) ou *Errado*. Diferença = recebido − devida.
 - Custos fixos de cada tipo = valor em vigor nesse mês, só em meses até ao atual. Despesas = soma por categoria nesse mês.

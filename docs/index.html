@@ -475,6 +475,27 @@ input[type="time"].ginput,input[type="date"].ginput{min-height:34px}
 main > .xl-wrap,main > .kpis{max-width:none}
 @media (min-width:900px){main > .xl-titulo,main > .hint{max-width:none}}
 
+/* v5.2 · Mensal em resumo, expande ao tocar */
+.xl-titulo.sub{font-size:17px;margin-top:26px}
+.xl.resumo{white-space:nowrap;width:100%}
+.xl.resumo thead th{min-width:0}
+.xl.resumo tr.rs-det{cursor:default}
+.xl.resumo tr.rs-det td{text-align:left;white-space:normal;background:var(--card2);padding:12px 16px 16px;position:static}
+.xl.resumo tr.aberto th,.xl.resumo tr.aberto td{border-bottom:0}
+.chev{display:inline-block;width:12px;color:var(--muted)}
+.det{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:0}
+@media (min-width:600px){.det{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.det-item{min-width:0;padding:6px 8px;border-radius:8px}
+.det-item.in{background:var(--in)}
+.det-item.in dd{color:var(--in-text)}
+.det dt{font-size:12px;color:var(--muted)}
+.det dd{margin:2px 0 0;font-weight:650;overflow-wrap:anywhere}
+.det dd.pos{color:var(--pos)} .det dd.neg{color:var(--neg)}
+.rs-det .btn{margin-top:14px}
+.det dd[class*=" e-"]{display:inline-block;padding:2px 8px;border-radius:6px}
+.det dd.e-certo{background:#c6efce;color:#14532d} .det dd.e-errado{background:#ffc7ce;color:#8a1c12} .det dd.e-atraso{background:#f8cbad;color:#7a2e0b} .det dd.e-isento{background:#ddebf7;color:#1d3f73} .det dd.e-porvencer{background:#ededed;color:#3f3f3f}
+.btn.vista{margin-top:14px}
+
 /* v5.1 · Início: módulos em botões quadrados de cantos redondos */
 .modulos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:8px}
 @media (min-width:600px){.modulos{grid-template-columns:repeat(auto-fill,minmax(220px,240px))}}
@@ -568,7 +589,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 
 const S = {
   user: null, modulo: null, tab: 'mensal', loading: false, seq: 0,
-  cfg: null, fixos: [], desp: [], meses: [],
+  cfg: null, fixos: [], desp: [], meses: [], abertos: new Set(), tabelaCompleta: false,
   bloqueado: false, saiuEm: 0, avisoLogin: null
 };
 
@@ -800,8 +821,10 @@ const primeiroMes = () => (S.cfg && S.cfg.inicio ? mesDe(S.cfg.inicio) : DEF_INI
 const mesDe = d => d.slice(0, 8) + '01';
 function linhasMensal() {
   const c = S.cfg, ini = primeiroMes(), mA = mesAtual(), hoje = hojeISO();
-  let n = 24;
-  while (addMes(ini, n - 1) < mA) n++;
+  // Meses = do m\u00eas de in\u00edcio ao m\u00eas do fim do contrato (sem fim: 12 meses)
+  const fim = c.fim ? mesDe(c.fim) : null;
+  let n = 12;
+  if (fim && fim >= ini) { n = 1; while (addMes(ini, n) <= fim) n++; }
   const out = [];
   let acum = 0;
   for (let k = 0; k < n; k++) {
@@ -858,15 +881,15 @@ function viewMensal() {
   const c = S.cfg, L = linhasMensal(), T = totaisMensal(L), mA = mesAtual();
   L.forEach(x => { x._cls = x.m === mA ? 'atual' : null; });
   const out = [h('h2', { class: 'xl-titulo', text: 'Rentabilidade do ' + c.imovel.replace(/\s*\(.*$/, '') + ' \u2014 m\u00eas a m\u00eas' }),
-    hint('Escreve s\u00f3 o Valor recebido e a Data (toca no m\u00eas). O resto \u00e9 autom\u00e1tico: se o pagamento confere com a renda, quanto custou a casa nesse m\u00eas e se ganhaste ou perdeste dinheiro.')];
-  const ganharTxt = T.ganhar == null ? 'Sem dados' : T.ganhar ? 'SIM' : 'N\u00c3O \u2014 a perder';
-  out.push(h('div', { class: 'kpis largo' },
+    hint(mesXL(L[0].m) + ' a ' + mesXL(L[L.length - 1].m) + (c.fim ? ', at\u00e9 ao fim do contrato.' : '. Sem data de fim na Config, mostro 12 meses.'))];
+  const kpisEl = () => h('div', { class: 'kpis largo' },
     kpi('Total recebido', fmt(T.rec)),
     kpi('Total custos', fmt(T.custos)),
     kpi('Resultado acumulado', fmt(T.res), cor(T.res)),
     kpi('Margem', fmtPct(T.margem)),
     kpi('Estou a ganhar?', ganharTxt, T.ganhar == null ? '' : T.ganhar ? 'ok' : 'mal'),
-    kpi('Meses em preju\u00edzo', String(T.prejuizo))));
+    kpi('Meses em preju\u00edzo', String(T.prejuizo)));
+  const ganharTxt = T.ganhar == null ? 'Sem dados' : T.ganhar ? 'SIM' : 'N\u00c3O \u2014 a perder';
   const cols = [
     { t: 'M\u00eas', v: x => mesXL(x.m), cls: 'esq b' },
     { t: 'Inquilina', v: () => c.inquilina || '', cls: 'esq' },
@@ -890,9 +913,47 @@ function viewMensal() {
     .concat(c.categorias.map((t, k) => ({ v: fmtX(soma(L, x => x.vars[k])) })))
     .concat([{ v: fmtX(T.custos) }, { v: fmtX(T.res), c: cor(T.res) }, { v: fmtX(T.res), c: cor(T.res) }, null]);
   void nF; void nV;
-  out.push(folha('Folha Mensal', cols, L, rod, x => abrirMes(x), x => mesXL(x.m) + ', editar o m\u00eas'));
-  out.push(hint('Amarelo = o que escreves (toca no m\u00eas). Custos fixos v\u00eam do hist\u00f3rico da Config e s\u00f3 contam at\u00e9 ao m\u00eas atual; as despesas v\u00eam da folha Despesas. Desliza a tabela para o lado para ver todas as colunas.'));
+  const alternar = h('button', { type: 'button', class: 'btn ghost vista', 'aria-pressed': S.tabelaCompleta ? 'true' : 'false',
+    text: S.tabelaCompleta ? 'Ver resumo por m\u00eas' : 'Ver tabela completa (como no Excel)',
+    onclick: () => { S.tabelaCompleta = !S.tabelaCompleta; render(); } });
+  if (S.tabelaCompleta) {
+    out.push(folha('Folha Mensal', cols, L, rod, x => abrirMes(x), x => mesXL(x.m) + ', editar o m\u00eas'));
+    out.push(hint('Amarelo = o que escreves (toca no m\u00eas). Desliza a tabela para o lado para ver todas as colunas.'));
+  } else {
+    out.push(resumoMeses(L, cols));
+    out.push(hint('Toca num m\u00eas para ver tudo ao pormenor. Custos fixos v\u00eam do hist\u00f3rico da Config e s\u00f3 contam at\u00e9 ao m\u00eas atual; as despesas v\u00eam da folha Despesas.'));
+  }
+  out.push(alternar);
+  out.push(h('h3', { class: 'xl-titulo sub', text: 'Totais do contrato' }), kpisEl());
   return out;
+}
+// Resumo: uma linha por m\u00eas (M\u00eas \u00b7 Pagamento \u00b7 Resultado \u00b7 Acumulado); toca para expandir com todas as colunas
+function resumoMeses(L, cols) {
+  const linhas = [];
+  L.forEach(x => {
+    const aberto = S.abertos.has(x.m), idDet = 'det-' + x.m;
+    const toggle = () => { if (S.abertos.has(x.m)) S.abertos.delete(x.m); else S.abertos.add(x.m); render(); };
+    linhas.push(h('tr', { class: 'rs-linha' + (x._cls ? ' ' + x._cls : '') + (aberto ? ' aberto' : ''), onclick: toggle },
+      h('th', { scope: 'row', class: 'esq b' }, h('button', { type: 'button', class: 'celbtn', 'aria-expanded': aberto ? 'true' : 'false', 'aria-controls': idDet,
+        onclick: e => { e.stopPropagation(); toggle(); } }, h('span', { class: 'chev', 'aria-hidden': 'true', text: aberto ? '\u25be' : '\u25b8' }), ' ' + mesXL(x.m))),
+      h('td', { class: 'centro b e-' + x.estado, text: ESTADOS[x.estado] }),
+      h('td', { class: cor(x.res) + ' b', text: fmtX(x.res) }),
+      h('td', { class: cor(x.acum), text: fmtX(x.acum) })));
+    if (aberto) {
+      const itens = cols.slice(1).filter(cc => { const v = cc.v(x); return v !== '' && v !== '-' || ['Renda devida', 'Valor recebido', 'Pagamento', 'Total custos'].includes(cc.t); })
+        .map(cc => { const extra = typeof cc.c === 'function' ? cc.c(x) : ''; const v = cc.v(x);
+          return h('div', { class: 'det-item' + (cc.input ? ' in' : '') }, h('dt', { text: cc.t }), h('dd', { class: 'num ' + extra, text: v === '' ? '\u2014' : v })); });
+      linhas.push(h('tr', { class: 'rs-det', id: idDet }, h('td', { colspan: '4' },
+        h('dl', { class: 'det' }, itens),
+        h('button', { type: 'button', class: 'btn primary', text: 'Editar ' + nomeMesCurto(x.m), onclick: () => abrirMes(x) }))));
+    }
+  });
+  const T = totaisMensal(L);
+  return h('div', { class: 'group xl-wrap largo', role: 'region', 'aria-label': 'Resumo mensal' },
+    h('table', { class: 'xl resumo' }, h('caption', { class: 'sr-only', text: 'Resumo mensal' }),
+      h('thead', null, h('tr', null, ['M\u00eas', 'Pagamento', 'Resultado', 'Acumulado'].map(t => h('th', { scope: 'col', text: t })))),
+      h('tbody', null, linhas),
+      h('tfoot', null, h('tr', null, h('th', { scope: 'row', text: 'TOTAL' }), h('td', null), h('td', { class: cor(T.res), text: fmtX(T.res) }), h('td', { class: cor(T.res), text: fmtX(T.res) })))));
 }
 function kpi(rotulo, valor, cls) {
   return h('div', { class: 'kpi' }, h('div', { class: 'k', text: rotulo }), h('div', { class: 'kv num' + (cls ? ' ' + cls : ''), text: valor }));
@@ -1051,7 +1112,7 @@ function viewConfig() {
       grow('Cau\u00e7\u00e3o devida', caucao),
       campoCfg('Cau\u00e7\u00e3o recebida', 'caucao_recebida', 'eur'),
       campoCfg('Data de rece\u00e7\u00e3o da cau\u00e7\u00e3o', 'caucao_data', 'date')),
-    hint('A cau\u00e7\u00e3o n\u00e3o conta como receita: \u00e9 dinheiro dela que devolves no fim. Os meses da folha Mensal come\u00e7am no m\u00eas de in\u00edcio do contrato (sem data: dez 2026).')];
+    hint('A cau\u00e7\u00e3o n\u00e3o conta como receita: \u00e9 dinheiro dela que devolves no fim. A folha Mensal vai do m\u00eas de in\u00edcio ao m\u00eas do fim do contrato (sem in\u00edcio: dez 2026; sem fim: 12 meses).')];
 
   // Custos fixos em vigor hoje
   const hojeV = c.tipos_fixos.map(t => fixoEm(t, hoje));

@@ -227,7 +227,7 @@ function ferramentas(page, quem) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
   const dev = devices['iPhone 15 Pro'] || devices['iPhone 14 Pro'];
   const umd = fs.readFileSync(path.join(SCR, 'node_modules/@supabase/supabase-js/dist/umd/supabase.js'));
   const novoIphone = async (extra) => {
@@ -286,6 +286,21 @@ function ferramentas(page, quem) {
   check(cfg && cfg.renda_base === 700 && cfg.dia_limite === 8 && cfg.caucao_n === 2, 'Config criada com o que estava no Excel (700 €, dia 8, 2 rendas)');
   const seed = await bd("select to_char(mes,'YYYY-MM') m, pct from arr_meses order by mes");
   check(seed.length === 3 && seed[0].pct === 0 && seed[1].pct === 0.5 && seed[2].pct === 0.5, 'período inicial do Excel: dez 0%, jan e fev 50%');
+  const rh = await page.$$eval('table.xl thead th', x => x.map(t => t.textContent));
+  check(JSON.stringify(rh) === '["Mês","Pagamento","Resultado","Acumulado"]', 'Mensal abre em resumo: Mês · Pagamento · Resultado · Acumulado');
+  check((await page.$$('table.xl tbody tr.rs-linha')).length === 12, 'sem data de fim: 12 meses');
+  const ordem = await page.evaluate(() => [...document.querySelectorAll('main > *')].map(e => e.className));
+  check(ordem.findIndex(c => /kpis/.test(c)) > ordem.findIndex(c => /xl-wrap/.test(c)), 'os totais (recebido, custos, «Estou a ganhar?») ficam no fim');
+  await page.click('table.xl tbody tr.rs-linha .celbtn');
+  await page.waitForSelector('tr.rs-det');
+  check(await page.$eval('tr.rs-linha .celbtn', b => b.getAttribute('aria-expanded')) === 'true' && /Renda devida/.test(await page.textContent('tr.rs-det')) && /Total custos/.test(await page.textContent('tr.rs-det')), 'tocar num mês expande o pormenor');
+  await G.auditar('mensal resumo expandido');
+  await G.shot('00b-mensal-resumo');
+  await page.click('tr.rs-det button:has-text("Editar")'); await page.waitForSelector('dialog.sheet[open]');
+  await page.keyboard.press('Escape'); await G.fechado();
+  await page.click('table.xl tbody tr.rs-linha .celbtn');
+  check(await page.$('tr.rs-det') === null, 'tocar outra vez fecha o pormenor');
+  await page.click('button:has-text("Ver tabela completa")');
   const heads = await page.$$eval('table.xl thead th', x => x.map(t => t.textContent));
   check(heads.length === 25 && heads[0] === 'Mês' && heads[7] === 'Pagamento' && heads[9] === 'Prestação crédito' && heads[19] === 'Mobiliário/Equipamento' && heads[21] === 'Total custos' && heads[24] === 'Notas', 'Mensal: as 25 colunas do Excel, pela mesma ordem');
   await G.auditar('mensal vazio');
@@ -303,6 +318,9 @@ function ferramentas(page, quem) {
   await page.press('[aria-label="Início do contrato"]', 'Tab');
   await page.waitForTimeout(300);
   const c2 = (await bd('select inquilina, inicio::text i from arr_config'))[0];
+  await page.fill('[aria-label="Fim do contrato"]', mesMais(3).slice(0, 8) + '13');
+  await page.press('[aria-label="Fim do contrato"]', 'Tab');
+  await page.waitForTimeout(300);
   check(c2.inquilina === 'Marta' && c2.i === M0.slice(0, 8) + '15', 'Config: inquilina e início do contrato guardam sozinhos ao sair do campo');
   check((await G.semEsp()).includes('Cauçãodevida1400,00€'), 'caução devida = 700 × 2 = 1400 €');
   await page.fill('[aria-label="Dia limite de pagamento"]', '40');
@@ -382,6 +400,7 @@ function ferramentas(page, quem) {
   check(await L(M2, '%renda') === '50%' && await L(M2, 'Rendadevida') === '350,00€' && await L(M2, 'Prestaçãocrédito') === '320,00€' && await L(M2, 'Resultadodomês') === '-15,00€', M2 + ': meia renda 350, prestação nova 320, resultado −15');
   check(await L(M2, 'Resultadoacumulado') === '602,70€' && await L(mesMais(1), 'Totalcustos') === '-', 'acumulado 602,70 €; meses futuros sem custos fixos');
   const sem = await G.semEsp();
+  check((await page.$$('table.xl tbody tr')).length === 6 && await L(mesMais(3), 'Pagamento') !== null && await L(mesMais(4), 'Pagamento') === null, 'meses só até ao fim do contrato: ' + mesXL(M0) + ' a ' + mesXL(mesMais(3)));
   check(sem.includes('Totalrecebido1700,00€') && sem.includes('Totalcustos1097,30€') && sem.includes('Resultadoacumulado602,70€') && sem.includes('Margem35,5%') && sem.includes('Estouaganhar?SIM') && sem.includes('Mesesemprejuízo1'), 'topo: recebido 1700, custos 1097,30, resultado 602,70, margem 35,5%, SIM, 1 mês em prejuízo');
   const bm = await bd("select to_char(mes,'YYYY-MM-DD') m, pct, valor_recebido v, data_recebimento::text d, notas from arr_meses order by mes");
   check(bm.length === 3 && bm[2].pct === 0.5 && bm[2].v === 350 && bm[2].notas === 'Combinado' && bm[0].d === hoje, 'base de dados: 3 meses escritos; data de hoje quando não indicada');

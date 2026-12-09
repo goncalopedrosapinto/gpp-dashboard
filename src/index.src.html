@@ -475,6 +475,27 @@ input[type="time"].ginput,input[type="date"].ginput{min-height:34px}
 main > .xl-wrap,main > .kpis{max-width:none}
 @media (min-width:900px){main > .xl-titulo,main > .hint{max-width:none}}
 
+/* v5.2 · Mensal em resumo, expande ao tocar */
+.xl-titulo.sub{font-size:17px;margin-top:26px}
+.xl.resumo{white-space:nowrap;width:100%}
+.xl.resumo thead th{min-width:0}
+.xl.resumo tr.rs-det{cursor:default}
+.xl.resumo tr.rs-det td{text-align:left;white-space:normal;background:var(--card2);padding:12px 16px 16px;position:static}
+.xl.resumo tr.aberto th,.xl.resumo tr.aberto td{border-bottom:0}
+.chev{display:inline-block;width:12px;color:var(--muted)}
+.det{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:0}
+@media (min-width:600px){.det{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.det-item{min-width:0;padding:6px 8px;border-radius:8px}
+.det-item.in{background:var(--in)}
+.det-item.in dd{color:var(--in-text)}
+.det dt{font-size:12px;color:var(--muted)}
+.det dd{margin:2px 0 0;font-weight:650;overflow-wrap:anywhere}
+.det dd.pos{color:var(--pos)} .det dd.neg{color:var(--neg)}
+.rs-det .btn{margin-top:14px}
+.det dd[class*=" e-"]{display:inline-block;padding:2px 8px;border-radius:6px}
+.det dd.e-certo{background:#c6efce;color:#14532d} .det dd.e-errado{background:#ffc7ce;color:#8a1c12} .det dd.e-atraso{background:#f8cbad;color:#7a2e0b} .det dd.e-isento{background:#ddebf7;color:#1d3f73} .det dd.e-porvencer{background:#ededed;color:#3f3f3f}
+.btn.vista{margin-top:14px}
+
 /* v5.1 · Início: módulos em botões quadrados de cantos redondos */
 .modulos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:8px}
 @media (min-width:600px){.modulos{grid-template-columns:repeat(auto-fill,minmax(220px,240px))}}
