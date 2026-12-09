@@ -4,7 +4,7 @@
 // ===================== Configuração =====================
 const SUPABASE_URL = 'https://klmjdjhvsxvopctgmhyu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_L3QfJtwa_wYBCsHN4uzgXQ_rcp52nL8';
-const VERSAO = 'v6.0 · dez 2026';
+const VERSAO = 'v6.1 · dez 2026';
 const app = document.getElementById('app');
 if (!window.supabase || !window.supabase.createClient) {
   app.textContent = 'Não foi possível carregar a ligação ao servidor. Verifica a internet e abre outra vez.';
@@ -50,6 +50,10 @@ const ICONS = {
   chave: ['M15 7a4 4 0 1 1-3.9 4.9', 'M11.1 11.9L3 20', 'M6 17l2 2', 'M8.5 14.5l2 2'],
   mensal: ['M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M3 9.5h18', 'M3 15h18', 'M9 4v16'],
   despesas: ['M6 3h12v18l-3-2-3 2-3-2-3 2z', 'M9 8h6', 'M9 12h6', 'M9 16h3'],
+  cartao: ['M3 6.5A1.5 1.5 0 0 1 4.5 5h15A1.5 1.5 0 0 1 21 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z', 'M3 10h18', 'M7 15h4'],
+  nota: ['M6 3h9l4 4v14H6z', 'M14 3v5h5', 'M9 12.5h7', 'M9 16.5h5'],
+  saco: ['M6 8h12l-1.2 12H7.2L6 8z', 'M9 8V6.5a3 3 0 0 1 6 0V8'],
+  visto: ['M5 12.5l4.5 4.5L19 7.5'],
   config: ['M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M1 14h6', 'M9 8h6', 'M17 16h6']
 };
 function icon(paths) {
@@ -236,6 +240,7 @@ async function carregarTudo() {
     aplicarContrato();
     S.fixos = res[0] || []; S.desp = (res[1] || []).map(d => Object.assign(d, { conta: d.mes_ref || d.mes })); S.meses = res[2] || [];
     try { await carregarInq(); } catch (e) { if (seq === S.seq) erro(e); }
+    await carregarExtras();
   } catch (e) { if (seq === S.seq) erro(e); }
   finally { if (seq === S.seq) S.loading = false; }
 }
@@ -1048,11 +1053,212 @@ function iProximoMes() {
   return L.find(x => x.m <= mA && x.pago == null && x.aPagar > 0) || L.find(x => x.m >= mA && x.pago == null && x.aPagar > 0) || L.find(x => x.m === mA) || L[0];
 }
 
+// ===================== Módulos simples (v6.1): Débitos diretos · Notas · Lista de compras =====================
+// Um ecrã cada (sem separadores). Débitos: deb_diretos. Notas e compras: tabelas da v4.0.
+const X = { deb: null, notas: null, compras: null };
+async function carregarExtras() {
+  const res = await Promise.allSettled([
+    q(sb.from('deb_diretos').select('*').order('dia', { nullsFirst: false }).order('id')),
+    q(sb.from('notas').select('*').order('atualizada_em', { ascending: false })),
+    q(sb.from('compras').select('*').order('criada_em'))
+  ]);
+  ['deb', 'notas', 'compras'].forEach((k, i) => { if (res[i].status === 'fulfilled') X[k] = res[i].value || []; else { if (!X[k]) X[k] = []; erro(res[i].reason); } });
+}
+
+// ---------- Débitos diretos ----------
+const PERIODOS = { Mensal: 1, Trimestral: 3, Semestral: 6, Anual: 12 };
+const debMes = d => r2(Number(d.valor) / (PERIODOS[d.periodicidade] || 1));
+const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+function quandoDeb(d) {
+  const dia = d.dia ? 'dia ' + d.dia : '';
+  if (d.periodicidade === 'Mensal') return dia ? 'Todos os meses, ' + dia : 'Todos os meses';
+  return d.periodicidade + (d.mes ? ', ' + (dia ? dia + ' de ' : '') + MESES_CURTOS[d.mes - 1] : dia ? ', ' + dia : '');
+}
+function viewDebitos() {
+  if (!X.deb) return carregando();
+  const out = [h('h2', { class: 'xl-titulo', text: 'Os meus débitos diretos' }),
+    hint('Débitos pessoais fora das casas (Spotify, Claude, ginásio…). Toca num para editar.')];
+  if (!X.deb.length) { out.push(vazio('Ainda não registaste débitos diretos.', 'Adicionar débito', () => abrirDebito(null))); return out; }
+  const ord = X.deb.slice().sort((a, b) => (b.ativo - a.ativo) || ((a.dia || 99) - (b.dia || 99)) || a.nome.localeCompare(b.nome));
+  out.push(lista(ord.map(d => h('button', { type: 'button', class: 'lrow' + (d.ativo ? '' : ' pausado'), onclick: () => abrirDebito(d) },
+    h('div', { class: 'rmain' }, h('div', { class: 'rtitle', text: d.nome }),
+      h('div', { class: 'rsub', text: (d.ativo ? '' : 'Pausado · ') + quandoDeb(d) + (d.conta ? ' · ' + d.conta : '') })),
+    h('div', { class: 'rvals' }, h('div', { class: 'rval num', text: fmt(d.valor) }),
+      d.periodicidade !== 'Mensal' ? h('div', { class: 'rsub num', text: fmt(debMes(d)) + '/mês' }) : null)))));
+  out.push(h('button', { type: 'button', class: 'btn ghost', text: 'Adicionar débito', onclick: () => abrirDebito(null) }));
+  // Totais no fim
+  const ativos = X.deb.filter(d => d.ativo), mes = soma(ativos, debMes);
+  const contas = {};
+  ativos.forEach(d => { const c = (d.conta || '').trim() || 'Conta por indicar'; contas[c] = r2((contas[c] || 0) + debMes(d)); });
+  out.push(h('h3', { class: 'xl-titulo sub', text: 'Totais' }), h('div', { class: 'kpis largo' },
+    kpi('Por mês', fmt(mes)), kpi('Por ano', fmt(r2(mes * 12))), kpi('Débitos ativos', String(ativos.length)),
+    Object.keys(contas).sort().map(c => kpi('Sai de ' + c, fmt(contas[c]) + '/mês'))));
+  if (ativos.some(d => d.periodicidade !== 'Mensal')) out.push(hint('Os débitos trimestrais, semestrais e anuais contam pela parte de cada mês (ex.: 120 € por ano = 10 €/mês).', 'peq'));
+  return out;
+}
+function abrirDebito(d) {
+  const novo = !d;
+  const valor = h('input', { class: 'valorin', type: 'text', inputmode: 'decimal', placeholder: '0,00', 'aria-label': 'Valor', 'aria-required': 'true', value: d ? toInput(d.valor) : '' });
+  const nome = h('input', { class: 'ginput', type: 'text', maxlength: '80', autocapitalize: 'sentences', placeholder: 'Ex.: Spotify', 'aria-label': 'Nome', 'aria-required': 'true', value: d ? d.nome : '' });
+  const dia = h('input', { class: 'ginput num', type: 'text', inputmode: 'numeric', placeholder: '1 a 31', 'aria-label': 'Dia do débito', value: d && d.dia ? String(d.dia) : '' });
+  const mesEl = h('select', { class: 'ginput', 'aria-label': 'Mês do débito' }, h('option', { value: '', text: '—' }), MESES_CURTOS.map((m, i) => h('option', { value: String(i + 1), text: m })));
+  mesEl.value = d && d.mes ? String(d.mes) : '';
+  const usadas = [...new Set(X.deb.map(x => (x.conta || '').trim()).filter(Boolean))].sort();
+  const dl = 'contas-' + (++uid);
+  const conta = h('input', { class: 'ginput', type: 'text', maxlength: '60', autocapitalize: 'words', placeholder: 'Ex.: CGD, Revolut', 'aria-label': 'Conta bancária', list: dl, value: d ? (d.conta || '') : '' });
+  const notas = h('input', { class: 'ginput', type: 'text', maxlength: '200', placeholder: 'Opcional', 'aria-label': 'Observações', value: d ? (d.notas || '') : '' });
+  const ativo = h('input', { type: 'checkbox', class: 'switch', role: 'switch', 'aria-label': 'Ativo', checked: d ? !!d.ativo : true });
+  let per = d ? d.periodicidade : 'Mensal';
+  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Periodicidade' }), linhaMes = grow('Mês do débito', mesEl);
+  function desenhar() {
+    chips.replaceChildren(...Object.keys(PERIODOS).map(p => h('button', { type: 'button', class: 'chip', 'aria-pressed': per === p ? 'true' : 'false', text: p, onclick: () => { per = p; desenhar(); } })));
+    linhaMes.hidden = per === 'Mensal';
+  }
+  desenhar();
+  let s;
+  s = sheet(novo ? 'Novo débito direto' : 'Editar débito', [valor, h('div', { class: 'split', text: 'débito direto' }),
+    group(grow('Nome', nome), grow('Conta bancária', conta), grow('Observações', notas)),
+    h('datalist', { id: dl }, usadas.map(c => h('option', { value: c }))),
+    glabel('De quanto em quanto tempo?', 'h3'), h('div', { class: 'pad' }, chips),
+    group(grow('Dia do débito', dia), linhaMes, grow('Ativo', ativo)),
+    novo ? null : botaoApagar('Apagar débito', 'Apagar este débito?', d.nome + ' · ' + fmt(d.valor) + '.', async () => {
+      await q(sb.from('deb_diretos').delete().eq('id', d.id)); s.fechar(); X.deb = X.deb.filter(y => y.id !== d.id); render(); toast('Débito apagado');
+    }, () => s)], async () => {
+    const v = validarValor(s, valor); if (v === null) return false;
+    const n = nome.value.trim(); if (!n) return s.erro('Escreve o nome (ex.: Spotify).', nome);
+    let di = null;
+    if (dia.value.trim()) { di = Number(dia.value.trim()); if (!Number.isInteger(di) || di < 1 || di > 31) return s.erro('O dia tem de ser entre 1 e 31.', dia); }
+    const payload = { nome: n, valor: v, periodicidade: per, dia: di, mes: per === 'Mensal' || !mesEl.value ? null : Number(mesEl.value),
+      conta: conta.value.trim() || null, notas: notas.value.trim() || null, ativo: ativo.checked };
+    if (novo) await q(sb.from('deb_diretos').insert(payload)); else await q(sb.from('deb_diretos').update(payload).eq('id', d.id));
+    X.deb = (await q(sb.from('deb_diretos').select('*').order('id'))) || [];
+    render(); toast(n + ' guardado');
+  });
+  if (novo) valor.focus();
+}
+function resumoDeb() {
+  if (!X.deb) return { linha: 'A carregar…', estado: null };
+  const ativos = X.deb.filter(d => d.ativo);
+  if (!ativos.length) return { linha: 'Nenhum registado', estado: null };
+  return { linha: fmt(soma(ativos, debMes)) + ' por mês', estado: ativos.length + (ativos.length === 1 ? ' débito' : ' débitos'), ok: true };
+}
+
+// ---------- Notas / ideias ----------
+const dataCurta = t => new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short' }).format(new Date(t)).replace('.', '');
+const primeiraLinha = n => (n.corpo || '').split('\n').find(l => l.trim()) || '';
+function viewNotas() {
+  if (!X.notas) return carregando();
+  const out = [h('h2', { class: 'xl-titulo', text: 'Notas e ideias' })];
+  if (!X.notas.length) { out.push(vazio('Ainda não tens notas. Escreve a primeira ideia.', 'Nova nota', () => abrirNota(null))); return out; }
+  out.push(lista(X.notas.map(n => h('button', { type: 'button', class: 'lrow', onclick: () => abrirNota(n) },
+    h('div', { class: 'rmain' }, h('div', { class: 'rtitle', text: n.titulo || primeiraLinha(n) || 'Sem título' }),
+      h('div', { class: 'rsub', text: dataCurta(n.atualizada_em) + (n.titulo && primeiraLinha(n) ? ' · ' + primeiraLinha(n) : '') }))))));
+  out.push(h('button', { type: 'button', class: 'btn ghost', text: 'Nova nota', onclick: () => abrirNota(null) }));
+  out.push(hint(X.notas.length + (X.notas.length === 1 ? ' nota' : ' notas') + ', a mais recente primeiro.', 'center'));
+  return out;
+}
+function abrirNota(n) {
+  const novo = !n;
+  const tit = h('input', { class: 'nota-titulo', type: 'text', maxlength: '120', autocapitalize: 'sentences', placeholder: 'Título (opcional)', 'aria-label': 'Título', value: n ? n.titulo : '' });
+  const corpo = h('textarea', { class: 'nota-txt', maxlength: '20000', autocapitalize: 'sentences', rows: '10', placeholder: 'Escreve a nota ou ideia…', 'aria-label': 'Texto' });
+  corpo.value = n ? n.corpo : '';
+  let s;
+  s = sheet(novo ? 'Nova nota' : 'Nota', [tit, corpo,
+    novo ? null : botaoApagar('Apagar nota', 'Apagar esta nota?', '«' + (n.titulo || primeiraLinha(n) || 'Sem título') + '» desaparece de vez.', async () => {
+      await q(sb.from('notas').delete().eq('id', n.id)); s.fechar(); X.notas = X.notas.filter(y => y.id !== n.id); render(); toast('Nota apagada');
+    }, () => s)], async () => {
+    const t = tit.value.trim(), c = corpo.value.replace(/\s+$/, '');
+    if (!t && !c.trim()) return s.erro('A nota está vazia.', corpo);
+    if (novo) await q(sb.from('notas').insert({ titulo: t, corpo: c }));
+    else await q(sb.from('notas').update({ titulo: t, corpo: c }).eq('id', n.id));
+    X.notas = (await q(sb.from('notas').select('*').order('atualizada_em', { ascending: false }))) || [];
+    render(); toast('Nota guardada');
+  });
+  if (novo) corpo.focus();
+}
+function resumoNotas() {
+  if (!X.notas) return { linha: 'A carregar…', estado: null };
+  if (!X.notas.length) return { linha: 'Sem notas', estado: null };
+  return { linha: X.notas.length + (X.notas.length === 1 ? ' nota' : ' notas'), estado: null };
+}
+
+// ---------- Lista de compras ----------
+function linhaCompra(x) {
+  return h('div', { class: 'lrow' + (x.comprado ? ' feita' : '') },
+    h('button', { type: 'button', class: 'visto' + (x.comprado ? ' on' : ''), role: 'checkbox', 'aria-checked': String(!!x.comprado),
+      'aria-label': (x.comprado ? 'Comprado: ' : 'Marcar como comprado: ') + x.nome, onclick: () => alternarCompra(x) }, x.comprado ? icon(ICONS.visto) : null),
+    h('button', { type: 'button', class: 'rmain linkrow', onclick: () => abrirCompra(x) },
+      h('div', { class: 'rtitle', text: x.nome }), x.quantidade ? h('div', { class: 'rsub', text: x.quantidade }) : null));
+}
+async function alternarCompra(x) {
+  try {
+    const v = !x.comprado;
+    await q(sb.from('compras').update({ comprado: v }).eq('id', x.id));
+    x.comprado = v; render(); toast(v ? 'Comprado · ' + x.nome : 'Voltou à lista');
+  } catch (e) { erro(e); }
+}
+function abrirCompra(x) {
+  const nome = h('input', { class: 'ginput', type: 'text', maxlength: '80', autocapitalize: 'sentences', 'aria-label': 'Artigo', 'aria-required': 'true', value: x.nome });
+  const qtd = h('input', { class: 'ginput', type: 'text', maxlength: '20', 'aria-label': 'Quantidade', placeholder: 'Ex.: 2 ou 1 kg', value: x.quantidade || '' });
+  let s;
+  s = sheet('Artigo', [group(grow('Artigo', nome), grow('Quantidade', qtd)),
+    botaoApagar('Apagar artigo', 'Apagar este artigo?', '«' + x.nome + '» sai da lista.', async () => {
+      await q(sb.from('compras').delete().eq('id', x.id)); s.fechar(); X.compras = X.compras.filter(y => y.id !== x.id); render(); toast('Artigo apagado');
+    }, () => s)], async () => {
+    const n = nome.value.trim(); if (!n) return s.erro('Escreve o artigo.', nome);
+    const novo = { nome: n, quantidade: qtd.value.trim() || null };
+    await q(sb.from('compras').update(novo).eq('id', x.id)); Object.assign(x, novo); render(); toast('Guardado');
+  });
+}
+function viewCompras() {
+  if (!X.compras) return carregando();
+  const abertas = X.compras.filter(x => !x.comprado), feitas = X.compras.filter(x => x.comprado);
+  const nome = h('input', { id: 'nova-compra', class: 'campo', type: 'text', maxlength: '80', autocapitalize: 'sentences', enterkeyhint: 'done', placeholder: 'Adicionar artigo', 'aria-label': 'Artigo' });
+  const qtd = h('input', { class: 'campo', type: 'text', maxlength: '20', placeholder: 'Qtd.', 'aria-label': 'Quantidade' });
+  const btn = h('button', { type: 'submit', class: 'btn-preto largo', text: 'Adicionar' });
+  const form = h('form', { class: 'form-lista', onsubmit: async e => {
+    e.preventDefault();
+    const n = nome.value.trim();
+    if (!n) { nome.focus(); return; }
+    btn.disabled = true;
+    try {
+      const r = await q(sb.from('compras').insert({ nome: n.slice(0, 80), quantidade: qtd.value.trim() || null }).select());
+      X.compras.push(Array.isArray(r) ? r[0] : r);
+      render(); toast('Na lista · ' + n);
+      const c = document.getElementById('nova-compra'); if (c) c.focus();
+    } catch (er) { erro(er); btn.disabled = false; }
+  } }, h('div', { class: 'form-compra' }, nome, qtd), btn);
+  const out = [form, glabel('Por comprar' + (abertas.length ? ' (' + abertas.length + ')' : ''))];
+  out.push(abertas.length ? lista(abertas.map(linhaCompra)) : hint(feitas.length ? 'Já tens tudo.' : 'A lista está vazia. Escreve um artigo acima.'));
+  if (feitas.length) {
+    out.push(glabel('Comprado (' + feitas.length + ')'), lista(feitas.map(linhaCompra)),
+      h('button', { type: 'button', class: 'btn ghost', text: 'Limpar comprados', onclick: limparComprados }));
+  }
+  return out;
+}
+async function limparComprados() {
+  const feitas = X.compras.filter(x => x.comprado);
+  if (!feitas.length) return;
+  if (!(await confirmar('Limpar os comprados?', feitas.length + (feitas.length === 1 ? ' artigo comprado sai' : ' artigos comprados saem') + ' da lista.', 'Limpar'))) return;
+  try {
+    await q(sb.from('compras').delete().eq('comprado', true));
+    X.compras = X.compras.filter(x => !x.comprado); render(); toast('Lista limpa');
+  } catch (e) { erro(e); }
+}
+function resumoCompras() {
+  if (!X.compras) return { linha: 'A carregar…', estado: null };
+  const n = X.compras.filter(x => !x.comprado).length;
+  return { linha: n ? n + (n === 1 ? ' artigo por comprar' : ' artigos por comprar') : 'Lista vazia', estado: null };
+}
+
 // ===================== Início: escolher o que abrir =====================
 // Cada módulo é um botão quadrado (cantos redondos, como os ícones do iPhone). Para acrescentar outro, junta-o a MODULOS.
 const MODULOS = [
   { id: 't1', nome: () => (S.cfg ? S.cfg.imovel.replace(/\s*\(.*$/, '') : 'T1 Esmoriz'), icone: 'casa', cor: 'm-laranja', resumo: resumoT1 },
-  { id: 'inq', nome: () => 'Como inquilino', icone: 'chave', cor: 'm-azul', resumo: resumoInq }
+  { id: 'inq', nome: () => 'Como inquilino', icone: 'chave', cor: 'm-azul', resumo: resumoInq },
+  { id: 'deb', nome: () => 'Débitos diretos', icone: 'cartao', cor: 'm-roxo', resumo: resumoDeb, view: viewDebitos, novo: () => X.deb && abrirDebito(null), rotulo: 'Novo débito direto' },
+  { id: 'notas', nome: () => 'Notas e ideias', icone: 'nota', cor: 'm-amarelo', resumo: resumoNotas, view: viewNotas, novo: () => X.notas && abrirNota(null), rotulo: 'Nova nota' },
+  { id: 'compras', nome: () => 'Lista de compras', icone: 'saco', cor: 'm-verde', resumo: resumoCompras, view: viewCompras, novo: () => { const c = document.getElementById('nova-compra'); if (c) c.focus(); }, rotulo: 'Novo artigo' }
 ];
 function resumoT1() {
   if (!S.cfg) return { linha: 'A carregar…', estado: null };
@@ -1085,6 +1291,15 @@ function render() {
   if (!S.modulo) {
     const header = h('header', { class: 'top' }, h('div', { class: 'toprow' }, h('h1', { text: 'Início' })));
     app.replaceChildren(header, h('main', { 'aria-busy': S.loading ? 'true' : 'false' }, viewInicio()));
+    return;
+  }
+  const md = MODULOS.find(m => m.id === S.modulo);
+  if (md && md.view) {   // módulo simples: um só ecrã, sem separadores
+    const header = h('header', { class: 'top' },
+      h('button', { type: 'button', class: 'voltar-inicio', onclick: voltarInicio }, h('span', { 'aria-hidden': 'true', text: '‹' }), ' Início'),
+      h('div', { class: 'toprow' }, h('h1', { text: md.nome() }),
+        h('div', { class: 'acts' }, h('button', { class: 'addbtn', type: 'button', text: '+', 'aria-label': md.rotulo, onclick: md.novo }))));
+    app.replaceChildren(header, h('main', { class: 'simples', 'aria-busy': S.loading ? 'true' : 'false' }, md.view()));
     return;
   }
   const inq = S.modulo === 'inq';
@@ -1277,7 +1492,7 @@ async function entrar(user) {
 
 sb.auth.onAuthStateChange(ev => {
   if (ev === 'SIGNED_OUT') {
-    S.user = null; S.cfg = null; S.base = null; S.contratos = []; S.contratoId = null; S.fixos = []; S.desp = []; S.meses = []; I.cfg = null; I.desp = []; I.meses = []; S.tab = 'mensal'; S.modulo = null;
+    S.user = null; S.cfg = null; S.base = null; S.contratos = []; S.contratoId = null; S.fixos = []; S.desp = []; S.meses = []; I.cfg = null; I.desp = []; I.meses = []; X.deb = null; X.notas = null; X.compras = null; S.tab = 'mensal'; S.modulo = null;
     S.bloqueado = false;
     setTimeout(() => renderLogin(false), 0);
   }

@@ -276,6 +276,13 @@ ol.steps li{margin:0 0 7px} ol.steps li:last-child{margin:0} ol.steps b{font-wei
 .prioridades{margin-top:10px}
 .prioridades .chip{display:inline-flex;align-items:center}
 
+/* Módulos simples (v6.1) */
+main.simples > *{max-width:640px;margin-left:auto;margin-right:auto}
+main.simples .glabel{margin-top:22px}
+.form-lista{margin-top:4px}
+.sheet-in .nota-titulo{font-size:22px;padding:4px 2px 8px;min-height:44px}
+.nota-txt{display:block;width:100%;min-height:40dvh;border:0;border-radius:16px;background:var(--card);color:var(--text);font-size:17px;line-height:1.45;padding:14px 16px;resize:vertical;box-shadow:var(--shadow-sm)}
+.nota-txt:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent)}
 /* Compras */
 .form-compra{display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:8px;margin-top:12px}
 
@@ -502,12 +509,15 @@ main > .xl-wrap,main > .kpis{max-width:none}
 @media (min-width:600px){.modulos{grid-template-columns:repeat(auto-fill,minmax(220px,240px))}}
 main > .modulos{max-width:none}
 .modulo{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:4px;width:100%;aspect-ratio:1/1;border:0;border-radius:32px;padding:20px;text-align:left;
-  background:var(--card);color:var(--text);box-shadow:var(--shadow);position:relative;overflow:hidden;font:inherit;transition:transform 100ms ease-out}
+  background:var(--card);color:var(--text);box-shadow:var(--shadow);position:relative;font:inherit;transition:transform 100ms ease-out}
 .modulo:active{transform:scale(0.97)}
-.mod-ico{position:absolute;top:18px;left:18px;width:64px;height:64px;border-radius:20px;display:grid;place-items:center;background:var(--c);color:#fff}
+.mod-ico{flex:none;margin:-2px 0 auto -2px;width:64px;height:64px;border-radius:20px;display:grid;place-items:center;background:var(--c);color:#fff}
 .mod-ico svg{width:34px;height:34px}
 .m-laranja{--c:#ea580c}
 .m-azul{--c:#2563eb}
+.m-roxo{--c:#7c3aed}
+.m-amarelo{--c:#ca8a04}
+.m-verde{--c:#16a34a}
 /* v6.0 · Como inquilino */
 .xl td.e-mais,.det dd.e-mais{background:#ffeb9c;color:#5c4400}
 .e-txt-mais{color:var(--warn-text)} .e-txt-porvencer{color:var(--muted)}
@@ -523,6 +533,15 @@ main > .modulos{max-width:none}
 .mod-nome{font-size:21px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
 .mod-sub{font-size:14px;color:var(--muted)}
 .mod-estado{margin-top:4px;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:650}
+/* iPhone: dois botões por linha; ícone e nome mais pequenos para o nome caber sem tapar o ícone */
+@media (max-width:599px){
+  .modulo{padding:16px;gap:2px}
+  .mod-ico{width:48px;height:48px;border-radius:15px}
+  .mod-ico svg{width:26px;height:26px}
+  .mod-nome{font-size:17px}
+  .mod-sub{font-size:13px}
+  .mod-estado{font-size:12px;padding:3px 9px}
+}
 .mod-estado.ok{background:rgb(44 122 58 / .12);color:#1d5e29}
 .mod-estado.mal{background:rgb(195 56 44 / .12);color:#9c2219}
 @media (prefers-color-scheme: dark){.mod-estado.ok{background:rgb(92 196 107 / .16);color:var(--pos)}.mod-estado.mal{background:rgb(255 107 95 / .16);color:var(--neg)}}
@@ -591,7 +610,7 @@ button,a,[role="button"],.chip,.tab,.cal-dia{touch-action:manipulation;-webkit-u
 // ===================== Configura\u00e7\u00e3o =====================
 const SUPABASE_URL = 'https://klmjdjhvsxvopctgmhyu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_L3QfJtwa_wYBCsHN4uzgXQ_rcp52nL8';
-const VERSAO = 'v6.0 \u00b7 dez 2026';
+const VERSAO = 'v6.1 \u00b7 dez 2026';
 const app = document.getElementById('app');
 if (!window.supabase || !window.supabase.createClient) {
   app.textContent = 'N\u00e3o foi poss\u00edvel carregar a liga\u00e7\u00e3o ao servidor. Verifica a internet e abre outra vez.';
@@ -637,6 +656,10 @@ const ICONS = {
   chave: ['M15 7a4 4 0 1 1-3.9 4.9', 'M11.1 11.9L3 20', 'M6 17l2 2', 'M8.5 14.5l2 2'],
   mensal: ['M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M3 9.5h18', 'M3 15h18', 'M9 4v16'],
   despesas: ['M6 3h12v18l-3-2-3 2-3-2-3 2z', 'M9 8h6', 'M9 12h6', 'M9 16h3'],
+  cartao: ['M3 6.5A1.5 1.5 0 0 1 4.5 5h15A1.5 1.5 0 0 1 21 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z', 'M3 10h18', 'M7 15h4'],
+  nota: ['M6 3h9l4 4v14H6z', 'M14 3v5h5', 'M9 12.5h7', 'M9 16.5h5'],
+  saco: ['M6 8h12l-1.2 12H7.2L6 8z', 'M9 8V6.5a3 3 0 0 1 6 0V8'],
+  visto: ['M5 12.5l4.5 4.5L19 7.5'],
   config: ['M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M1 14h6', 'M9 8h6', 'M17 16h6']
 };
 function icon(paths) {
@@ -823,6 +846,7 @@ async function carregarTudo() {
     aplicarContrato();
     S.fixos = res[0] || []; S.desp = (res[1] || []).map(d => Object.assign(d, { conta: d.mes_ref || d.mes })); S.meses = res[2] || [];
     try { await carregarInq(); } catch (e) { if (seq === S.seq) erro(e); }
+    await carregarExtras();
   } catch (e) { if (seq === S.seq) erro(e); }
   finally { if (seq === S.seq) S.loading = false; }
 }
@@ -1635,11 +1659,212 @@ function iProximoMes() {
   return L.find(x => x.m <= mA && x.pago == null && x.aPagar > 0) || L.find(x => x.m >= mA && x.pago == null && x.aPagar > 0) || L.find(x => x.m === mA) || L[0];
 }
 
+// ===================== M\u00f3dulos simples (v6.1): D\u00e9bitos diretos \u00b7 Notas \u00b7 Lista de compras =====================
+// Um ecr\u00e3 cada (sem separadores). D\u00e9bitos: deb_diretos. Notas e compras: tabelas da v4.0.
+const X = { deb: null, notas: null, compras: null };
+async function carregarExtras() {
+  const res = await Promise.allSettled([
+    q(sb.from('deb_diretos').select('*').order('dia', { nullsFirst: false }).order('id')),
+    q(sb.from('notas').select('*').order('atualizada_em', { ascending: false })),
+    q(sb.from('compras').select('*').order('criada_em'))
+  ]);
+  ['deb', 'notas', 'compras'].forEach((k, i) => { if (res[i].status === 'fulfilled') X[k] = res[i].value || []; else { if (!X[k]) X[k] = []; erro(res[i].reason); } });
+}
+
+// ---------- D\u00e9bitos diretos ----------
+const PERIODOS = { Mensal: 1, Trimestral: 3, Semestral: 6, Anual: 12 };
+const debMes = d => r2(Number(d.valor) / (PERIODOS[d.periodicidade] || 1));
+const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+function quandoDeb(d) {
+  const dia = d.dia ? 'dia ' + d.dia : '';
+  if (d.periodicidade === 'Mensal') return dia ? 'Todos os meses, ' + dia : 'Todos os meses';
+  return d.periodicidade + (d.mes ? ', ' + (dia ? dia + ' de ' : '') + MESES_CURTOS[d.mes - 1] : dia ? ', ' + dia : '');
+}
+function viewDebitos() {
+  if (!X.deb) return carregando();
+  const out = [h('h2', { class: 'xl-titulo', text: 'Os meus d\u00e9bitos diretos' }),
+    hint('D\u00e9bitos pessoais fora das casas (Spotify, Claude, gin\u00e1sio\u2026). Toca num para editar.')];
+  if (!X.deb.length) { out.push(vazio('Ainda n\u00e3o registaste d\u00e9bitos diretos.', 'Adicionar d\u00e9bito', () => abrirDebito(null))); return out; }
+  const ord = X.deb.slice().sort((a, b) => (b.ativo - a.ativo) || ((a.dia || 99) - (b.dia || 99)) || a.nome.localeCompare(b.nome));
+  out.push(lista(ord.map(d => h('button', { type: 'button', class: 'lrow' + (d.ativo ? '' : ' pausado'), onclick: () => abrirDebito(d) },
+    h('div', { class: 'rmain' }, h('div', { class: 'rtitle', text: d.nome }),
+      h('div', { class: 'rsub', text: (d.ativo ? '' : 'Pausado \u00b7 ') + quandoDeb(d) + (d.conta ? ' \u00b7 ' + d.conta : '') })),
+    h('div', { class: 'rvals' }, h('div', { class: 'rval num', text: fmt(d.valor) }),
+      d.periodicidade !== 'Mensal' ? h('div', { class: 'rsub num', text: fmt(debMes(d)) + '/m\u00eas' }) : null)))));
+  out.push(h('button', { type: 'button', class: 'btn ghost', text: 'Adicionar d\u00e9bito', onclick: () => abrirDebito(null) }));
+  // Totais no fim
+  const ativos = X.deb.filter(d => d.ativo), mes = soma(ativos, debMes);
+  const contas = {};
+  ativos.forEach(d => { const c = (d.conta || '').trim() || 'Conta por indicar'; contas[c] = r2((contas[c] || 0) + debMes(d)); });
+  out.push(h('h3', { class: 'xl-titulo sub', text: 'Totais' }), h('div', { class: 'kpis largo' },
+    kpi('Por m\u00eas', fmt(mes)), kpi('Por ano', fmt(r2(mes * 12))), kpi('D\u00e9bitos ativos', String(ativos.length)),
+    Object.keys(contas).sort().map(c => kpi('Sai de ' + c, fmt(contas[c]) + '/m\u00eas'))));
+  if (ativos.some(d => d.periodicidade !== 'Mensal')) out.push(hint('Os d\u00e9bitos trimestrais, semestrais e anuais contam pela parte de cada m\u00eas (ex.: 120 \u20ac por ano = 10 \u20ac/m\u00eas).', 'peq'));
+  return out;
+}
+function abrirDebito(d) {
+  const novo = !d;
+  const valor = h('input', { class: 'valorin', type: 'text', inputmode: 'decimal', placeholder: '0,00', 'aria-label': 'Valor', 'aria-required': 'true', value: d ? toInput(d.valor) : '' });
+  const nome = h('input', { class: 'ginput', type: 'text', maxlength: '80', autocapitalize: 'sentences', placeholder: 'Ex.: Spotify', 'aria-label': 'Nome', 'aria-required': 'true', value: d ? d.nome : '' });
+  const dia = h('input', { class: 'ginput num', type: 'text', inputmode: 'numeric', placeholder: '1 a 31', 'aria-label': 'Dia do d\u00e9bito', value: d && d.dia ? String(d.dia) : '' });
+  const mesEl = h('select', { class: 'ginput', 'aria-label': 'M\u00eas do d\u00e9bito' }, h('option', { value: '', text: '\u2014' }), MESES_CURTOS.map((m, i) => h('option', { value: String(i + 1), text: m })));
+  mesEl.value = d && d.mes ? String(d.mes) : '';
+  const usadas = [...new Set(X.deb.map(x => (x.conta || '').trim()).filter(Boolean))].sort();
+  const dl = 'contas-' + (++uid);
+  const conta = h('input', { class: 'ginput', type: 'text', maxlength: '60', autocapitalize: 'words', placeholder: 'Ex.: CGD, Revolut', 'aria-label': 'Conta banc\u00e1ria', list: dl, value: d ? (d.conta || '') : '' });
+  const notas = h('input', { class: 'ginput', type: 'text', maxlength: '200', placeholder: 'Opcional', 'aria-label': 'Observa\u00e7\u00f5es', value: d ? (d.notas || '') : '' });
+  const ativo = h('input', { type: 'checkbox', class: 'switch', role: 'switch', 'aria-label': 'Ativo', checked: d ? !!d.ativo : true });
+  let per = d ? d.periodicidade : 'Mensal';
+  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Periodicidade' }), linhaMes = grow('M\u00eas do d\u00e9bito', mesEl);
+  function desenhar() {
+    chips.replaceChildren(...Object.keys(PERIODOS).map(p => h('button', { type: 'button', class: 'chip', 'aria-pressed': per === p ? 'true' : 'false', text: p, onclick: () => { per = p; desenhar(); } })));
+    linhaMes.hidden = per === 'Mensal';
+  }
+  desenhar();
+  let s;
+  s = sheet(novo ? 'Novo d\u00e9bito direto' : 'Editar d\u00e9bito', [valor, h('div', { class: 'split', text: 'd\u00e9bito direto' }),
+    group(grow('Nome', nome), grow('Conta banc\u00e1ria', conta), grow('Observa\u00e7\u00f5es', notas)),
+    h('datalist', { id: dl }, usadas.map(c => h('option', { value: c }))),
+    glabel('De quanto em quanto tempo?', 'h3'), h('div', { class: 'pad' }, chips),
+    group(grow('Dia do d\u00e9bito', dia), linhaMes, grow('Ativo', ativo)),
+    novo ? null : botaoApagar('Apagar d\u00e9bito', 'Apagar este d\u00e9bito?', d.nome + ' \u00b7 ' + fmt(d.valor) + '.', async () => {
+      await q(sb.from('deb_diretos').delete().eq('id', d.id)); s.fechar(); X.deb = X.deb.filter(y => y.id !== d.id); render(); toast('D\u00e9bito apagado');
+    }, () => s)], async () => {
+    const v = validarValor(s, valor); if (v === null) return false;
+    const n = nome.value.trim(); if (!n) return s.erro('Escreve o nome (ex.: Spotify).', nome);
+    let di = null;
+    if (dia.value.trim()) { di = Number(dia.value.trim()); if (!Number.isInteger(di) || di < 1 || di > 31) return s.erro('O dia tem de ser entre 1 e 31.', dia); }
+    const payload = { nome: n, valor: v, periodicidade: per, dia: di, mes: per === 'Mensal' || !mesEl.value ? null : Number(mesEl.value),
+      conta: conta.value.trim() || null, notas: notas.value.trim() || null, ativo: ativo.checked };
+    if (novo) await q(sb.from('deb_diretos').insert(payload)); else await q(sb.from('deb_diretos').update(payload).eq('id', d.id));
+    X.deb = (await q(sb.from('deb_diretos').select('*').order('id'))) || [];
+    render(); toast(n + ' guardado');
+  });
+  if (novo) valor.focus();
+}
+function resumoDeb() {
+  if (!X.deb) return { linha: 'A carregar\u2026', estado: null };
+  const ativos = X.deb.filter(d => d.ativo);
+  if (!ativos.length) return { linha: 'Nenhum registado', estado: null };
+  return { linha: fmt(soma(ativos, debMes)) + ' por m\u00eas', estado: ativos.length + (ativos.length === 1 ? ' d\u00e9bito' : ' d\u00e9bitos'), ok: true };
+}
+
+// ---------- Notas / ideias ----------
+const dataCurta = t => new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short' }).format(new Date(t)).replace('.', '');
+const primeiraLinha = n => (n.corpo || '').split('\n').find(l => l.trim()) || '';
+function viewNotas() {
+  if (!X.notas) return carregando();
+  const out = [h('h2', { class: 'xl-titulo', text: 'Notas e ideias' })];
+  if (!X.notas.length) { out.push(vazio('Ainda n\u00e3o tens notas. Escreve a primeira ideia.', 'Nova nota', () => abrirNota(null))); return out; }
+  out.push(lista(X.notas.map(n => h('button', { type: 'button', class: 'lrow', onclick: () => abrirNota(n) },
+    h('div', { class: 'rmain' }, h('div', { class: 'rtitle', text: n.titulo || primeiraLinha(n) || 'Sem t\u00edtulo' }),
+      h('div', { class: 'rsub', text: dataCurta(n.atualizada_em) + (n.titulo && primeiraLinha(n) ? ' \u00b7 ' + primeiraLinha(n) : '') }))))));
+  out.push(h('button', { type: 'button', class: 'btn ghost', text: 'Nova nota', onclick: () => abrirNota(null) }));
+  out.push(hint(X.notas.length + (X.notas.length === 1 ? ' nota' : ' notas') + ', a mais recente primeiro.', 'center'));
+  return out;
+}
+function abrirNota(n) {
+  const novo = !n;
+  const tit = h('input', { class: 'nota-titulo', type: 'text', maxlength: '120', autocapitalize: 'sentences', placeholder: 'T\u00edtulo (opcional)', 'aria-label': 'T\u00edtulo', value: n ? n.titulo : '' });
+  const corpo = h('textarea', { class: 'nota-txt', maxlength: '20000', autocapitalize: 'sentences', rows: '10', placeholder: 'Escreve a nota ou ideia\u2026', 'aria-label': 'Texto' });
+  corpo.value = n ? n.corpo : '';
+  let s;
+  s = sheet(novo ? 'Nova nota' : 'Nota', [tit, corpo,
+    novo ? null : botaoApagar('Apagar nota', 'Apagar esta nota?', '\u00ab' + (n.titulo || primeiraLinha(n) || 'Sem t\u00edtulo') + '\u00bb desaparece de vez.', async () => {
+      await q(sb.from('notas').delete().eq('id', n.id)); s.fechar(); X.notas = X.notas.filter(y => y.id !== n.id); render(); toast('Nota apagada');
+    }, () => s)], async () => {
+    const t = tit.value.trim(), c = corpo.value.replace(/\s+$/, '');
+    if (!t && !c.trim()) return s.erro('A nota est\u00e1 vazia.', corpo);
+    if (novo) await q(sb.from('notas').insert({ titulo: t, corpo: c }));
+    else await q(sb.from('notas').update({ titulo: t, corpo: c }).eq('id', n.id));
+    X.notas = (await q(sb.from('notas').select('*').order('atualizada_em', { ascending: false }))) || [];
+    render(); toast('Nota guardada');
+  });
+  if (novo) corpo.focus();
+}
+function resumoNotas() {
+  if (!X.notas) return { linha: 'A carregar\u2026', estado: null };
+  if (!X.notas.length) return { linha: 'Sem notas', estado: null };
+  return { linha: X.notas.length + (X.notas.length === 1 ? ' nota' : ' notas'), estado: null };
+}
+
+// ---------- Lista de compras ----------
+function linhaCompra(x) {
+  return h('div', { class: 'lrow' + (x.comprado ? ' feita' : '') },
+    h('button', { type: 'button', class: 'visto' + (x.comprado ? ' on' : ''), role: 'checkbox', 'aria-checked': String(!!x.comprado),
+      'aria-label': (x.comprado ? 'Comprado: ' : 'Marcar como comprado: ') + x.nome, onclick: () => alternarCompra(x) }, x.comprado ? icon(ICONS.visto) : null),
+    h('button', { type: 'button', class: 'rmain linkrow', onclick: () => abrirCompra(x) },
+      h('div', { class: 'rtitle', text: x.nome }), x.quantidade ? h('div', { class: 'rsub', text: x.quantidade }) : null));
+}
+async function alternarCompra(x) {
+  try {
+    const v = !x.comprado;
+    await q(sb.from('compras').update({ comprado: v }).eq('id', x.id));
+    x.comprado = v; render(); toast(v ? 'Comprado \u00b7 ' + x.nome : 'Voltou \u00e0 lista');
+  } catch (e) { erro(e); }
+}
+function abrirCompra(x) {
+  const nome = h('input', { class: 'ginput', type: 'text', maxlength: '80', autocapitalize: 'sentences', 'aria-label': 'Artigo', 'aria-required': 'true', value: x.nome });
+  const qtd = h('input', { class: 'ginput', type: 'text', maxlength: '20', 'aria-label': 'Quantidade', placeholder: 'Ex.: 2 ou 1 kg', value: x.quantidade || '' });
+  let s;
+  s = sheet('Artigo', [group(grow('Artigo', nome), grow('Quantidade', qtd)),
+    botaoApagar('Apagar artigo', 'Apagar este artigo?', '\u00ab' + x.nome + '\u00bb sai da lista.', async () => {
+      await q(sb.from('compras').delete().eq('id', x.id)); s.fechar(); X.compras = X.compras.filter(y => y.id !== x.id); render(); toast('Artigo apagado');
+    }, () => s)], async () => {
+    const n = nome.value.trim(); if (!n) return s.erro('Escreve o artigo.', nome);
+    const novo = { nome: n, quantidade: qtd.value.trim() || null };
+    await q(sb.from('compras').update(novo).eq('id', x.id)); Object.assign(x, novo); render(); toast('Guardado');
+  });
+}
+function viewCompras() {
+  if (!X.compras) return carregando();
+  const abertas = X.compras.filter(x => !x.comprado), feitas = X.compras.filter(x => x.comprado);
+  const nome = h('input', { id: 'nova-compra', class: 'campo', type: 'text', maxlength: '80', autocapitalize: 'sentences', enterkeyhint: 'done', placeholder: 'Adicionar artigo', 'aria-label': 'Artigo' });
+  const qtd = h('input', { class: 'campo', type: 'text', maxlength: '20', placeholder: 'Qtd.', 'aria-label': 'Quantidade' });
+  const btn = h('button', { type: 'submit', class: 'btn-preto largo', text: 'Adicionar' });
+  const form = h('form', { class: 'form-lista', onsubmit: async e => {
+    e.preventDefault();
+    const n = nome.value.trim();
+    if (!n) { nome.focus(); return; }
+    btn.disabled = true;
+    try {
+      const r = await q(sb.from('compras').insert({ nome: n.slice(0, 80), quantidade: qtd.value.trim() || null }).select());
+      X.compras.push(Array.isArray(r) ? r[0] : r);
+      render(); toast('Na lista \u00b7 ' + n);
+      const c = document.getElementById('nova-compra'); if (c) c.focus();
+    } catch (er) { erro(er); btn.disabled = false; }
+  } }, h('div', { class: 'form-compra' }, nome, qtd), btn);
+  const out = [form, glabel('Por comprar' + (abertas.length ? ' (' + abertas.length + ')' : ''))];
+  out.push(abertas.length ? lista(abertas.map(linhaCompra)) : hint(feitas.length ? 'J\u00e1 tens tudo.' : 'A lista est\u00e1 vazia. Escreve um artigo acima.'));
+  if (feitas.length) {
+    out.push(glabel('Comprado (' + feitas.length + ')'), lista(feitas.map(linhaCompra)),
+      h('button', { type: 'button', class: 'btn ghost', text: 'Limpar comprados', onclick: limparComprados }));
+  }
+  return out;
+}
+async function limparComprados() {
+  const feitas = X.compras.filter(x => x.comprado);
+  if (!feitas.length) return;
+  if (!(await confirmar('Limpar os comprados?', feitas.length + (feitas.length === 1 ? ' artigo comprado sai' : ' artigos comprados saem') + ' da lista.', 'Limpar'))) return;
+  try {
+    await q(sb.from('compras').delete().eq('comprado', true));
+    X.compras = X.compras.filter(x => !x.comprado); render(); toast('Lista limpa');
+  } catch (e) { erro(e); }
+}
+function resumoCompras() {
+  if (!X.compras) return { linha: 'A carregar\u2026', estado: null };
+  const n = X.compras.filter(x => !x.comprado).length;
+  return { linha: n ? n + (n === 1 ? ' artigo por comprar' : ' artigos por comprar') : 'Lista vazia', estado: null };
+}
+
 // ===================== In\u00edcio: escolher o que abrir =====================
 // Cada m\u00f3dulo \u00e9 um bot\u00e3o quadrado (cantos redondos, como os \u00edcones do iPhone). Para acrescentar outro, junta-o a MODULOS.
 const MODULOS = [
   { id: 't1', nome: () => (S.cfg ? S.cfg.imovel.replace(/\s*\(.*$/, '') : 'T1 Esmoriz'), icone: 'casa', cor: 'm-laranja', resumo: resumoT1 },
-  { id: 'inq', nome: () => 'Como inquilino', icone: 'chave', cor: 'm-azul', resumo: resumoInq }
+  { id: 'inq', nome: () => 'Como inquilino', icone: 'chave', cor: 'm-azul', resumo: resumoInq },
+  { id: 'deb', nome: () => 'D\u00e9bitos diretos', icone: 'cartao', cor: 'm-roxo', resumo: resumoDeb, view: viewDebitos, novo: () => X.deb && abrirDebito(null), rotulo: 'Novo d\u00e9bito direto' },
+  { id: 'notas', nome: () => 'Notas e ideias', icone: 'nota', cor: 'm-amarelo', resumo: resumoNotas, view: viewNotas, novo: () => X.notas && abrirNota(null), rotulo: 'Nova nota' },
+  { id: 'compras', nome: () => 'Lista de compras', icone: 'saco', cor: 'm-verde', resumo: resumoCompras, view: viewCompras, novo: () => { const c = document.getElementById('nova-compra'); if (c) c.focus(); }, rotulo: 'Novo artigo' }
 ];
 function resumoT1() {
   if (!S.cfg) return { linha: 'A carregar\u2026', estado: null };
@@ -1672,6 +1897,15 @@ function render() {
   if (!S.modulo) {
     const header = h('header', { class: 'top' }, h('div', { class: 'toprow' }, h('h1', { text: 'In\u00edcio' })));
     app.replaceChildren(header, h('main', { 'aria-busy': S.loading ? 'true' : 'false' }, viewInicio()));
+    return;
+  }
+  const md = MODULOS.find(m => m.id === S.modulo);
+  if (md && md.view) {   // m\u00f3dulo simples: um s\u00f3 ecr\u00e3, sem separadores
+    const header = h('header', { class: 'top' },
+      h('button', { type: 'button', class: 'voltar-inicio', onclick: voltarInicio }, h('span', { 'aria-hidden': 'true', text: '\u2039' }), ' In\u00edcio'),
+      h('div', { class: 'toprow' }, h('h1', { text: md.nome() }),
+        h('div', { class: 'acts' }, h('button', { class: 'addbtn', type: 'button', text: '+', 'aria-label': md.rotulo, onclick: md.novo }))));
+    app.replaceChildren(header, h('main', { class: 'simples', 'aria-busy': S.loading ? 'true' : 'false' }, md.view()));
     return;
   }
   const inq = S.modulo === 'inq';
@@ -1864,7 +2098,7 @@ async function entrar(user) {
 
 sb.auth.onAuthStateChange(ev => {
   if (ev === 'SIGNED_OUT') {
-    S.user = null; S.cfg = null; S.base = null; S.contratos = []; S.contratoId = null; S.fixos = []; S.desp = []; S.meses = []; I.cfg = null; I.desp = []; I.meses = []; S.tab = 'mensal'; S.modulo = null;
+    S.user = null; S.cfg = null; S.base = null; S.contratos = []; S.contratoId = null; S.fixos = []; S.desp = []; S.meses = []; I.cfg = null; I.desp = []; I.meses = []; X.deb = null; X.notas = null; X.compras = null; S.tab = 'mensal'; S.modulo = null;
     S.bloqueado = false;
     setTimeout(() => renderLogin(false), 0);
   }
