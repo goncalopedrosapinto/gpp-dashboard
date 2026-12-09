@@ -24,7 +24,6 @@ do $$ begin
     create policy dono on public.arr_contratos for all to authenticated using (owner = (select auth.uid())) with check (owner = (select auth.uid()));
   end if;
 end $$;
-revoke all on public.arr_contratos from anon;
 grant select, insert, update, delete on public.arr_contratos to authenticated;
 
 -- O contrato que já existe passa para a tabela nova
@@ -48,11 +47,9 @@ begin
   if new.contrato_id is null then raise exception 'sem contrato' using errcode = '23502'; end if;
   return new;
 end $$;
-drop trigger if exists arr_meses_contrato on public.arr_meses;
-create trigger arr_meses_contrato before insert on public.arr_meses for each row execute function public.arr_meses_contrato();
+create or replace trigger arr_meses_contrato before insert on public.arr_meses for each row execute function public.arr_meses_contrato();
 
 alter table public.arr_meses alter column contrato_id set not null;
-alter table public.arr_meses drop constraint if exists arr_meses_pkey;
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'arr_meses_contrato_mes_key') then
     alter table public.arr_meses add constraint arr_meses_contrato_mes_key unique (owner, contrato_id, mes);
@@ -88,5 +85,4 @@ begin
   end if;
   return c;
 end $$;
-revoke all on function public.arr_garantir_config() from public, anon;
 grant execute on function public.arr_garantir_config() to authenticated;
