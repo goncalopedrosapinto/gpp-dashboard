@@ -26,6 +26,10 @@ python3 build.py          # precisa de Pillow
 git commit -am "..." && git push   # o GitHub Pages publica sozinho (1-2 min)
 ```
 
+## Início (v5.1)
+
+A app abre no **Início**: um botão grande, quadrado de cantos redondos, por módulo, com um resumo (no T1: o resultado e «A ganhar»/«A perder»). Para acrescentar um módulo, junta-o à lista `MODULOS` em `src/app.js`. Dentro de um módulo, «‹ Início» volta atrás.
+
 ## As três folhas (v5)
 
 **Config** (`arr_config`, `arr_fixos`)

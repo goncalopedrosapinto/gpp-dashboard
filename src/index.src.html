@@ -475,6 +475,26 @@ input[type="time"].ginput,input[type="date"].ginput{min-height:34px}
 main > .xl-wrap,main > .kpis{max-width:none}
 @media (min-width:900px){main > .xl-titulo,main > .hint{max-width:none}}
 
+/* v5.1 · Início: módulos em botões quadrados de cantos redondos */
+.modulos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:8px}
+@media (min-width:600px){.modulos{grid-template-columns:repeat(auto-fill,minmax(220px,240px))}}
+main > .modulos{max-width:none}
+.modulo{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:4px;width:100%;aspect-ratio:1/1;border:0;border-radius:32px;padding:20px;text-align:left;
+  background:var(--card);color:var(--text);box-shadow:var(--shadow);position:relative;overflow:hidden;font:inherit;transition:transform 100ms ease-out}
+.modulo:active{transform:scale(0.97)}
+.mod-ico{position:absolute;top:18px;left:18px;width:64px;height:64px;border-radius:20px;display:grid;place-items:center;background:var(--c);color:#fff}
+.mod-ico svg{width:34px;height:34px}
+.m-laranja{--c:#ea580c}
+.mod-nome{font-size:21px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.mod-sub{font-size:14px;color:var(--muted)}
+.mod-estado{margin-top:4px;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:650}
+.mod-estado.ok{background:rgb(44 122 58 / .12);color:#1d5e29}
+.mod-estado.mal{background:rgb(195 56 44 / .12);color:#9c2219}
+@media (prefers-color-scheme: dark){.mod-estado.ok{background:rgb(92 196 107 / .16);color:var(--pos)}.mod-estado.mal{background:rgb(255 107 95 / .16);color:var(--neg)}}
+.voltar-inicio{display:inline-flex;align-items:center;gap:2px;border:0;background:none;color:var(--text);font:inherit;font-size:16px;font-weight:600;padding:0 0 6px;min-height:44px;max-width:1120px}
+.voltar-inicio span{font-size:24px;line-height:1;margin-top:-2px}
+@media (min-width:900px){.top .voltar-inicio{display:flex;margin:0 auto}}
+
 /* Toque de app instalada */
 html,body{overscroll-behavior:none}
 dialog.sheet{overscroll-behavior:contain}

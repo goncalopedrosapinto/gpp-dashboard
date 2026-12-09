@@ -268,6 +268,15 @@ function ferramentas(page, quem) {
   await G.pin('1111');
   check(await G.tem('PIN demasiado óbvio'), 'PIN óbvio recusado');
   await G.pin('1379'); await page.waitForSelector('h1:has-text("Confirma o PIN")'); await G.pin('1379');
+  await page.waitForSelector('h1:has-text("Início")');
+  await page.waitForSelector('.modulo:has-text("T1 Esmoriz")');
+  check(await page.$('.tabbar') === null && (await page.$$('.modulo')).length === 1, 'abre no Início: um botão por módulo (só o T1 Esmoriz), sem separadores');
+  check(await page.waitForFunction(() => /Resultado/.test(document.querySelector('.modulo').textContent), null, { timeout: 5000 }).then(() => true, () => false), 'o botão do T1 mostra o resultado');
+  const caixa = await page.$eval('.modulo', b => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), getComputedStyle(b).borderTopLeftRadius]; });
+  check(caixa[0] >= 150 && Math.abs(caixa[0] - caixa[1]) <= 1 && caixa[2] === '32px', 'botão grande e quadrado de cantos redondos (' + caixa[0] + '×' + caixa[1] + ')');
+  await G.auditar('início');
+  await G.shot('00-inicio');
+  await page.click('.modulo:has-text("T1 Esmoriz")');
   await page.waitForSelector('h1:has-text("T1 Esmoriz")');
   await page.waitForSelector('table.xl');
   const tabs = await page.$$eval('.tab', x => x.map(t => t.textContent.trim()));
@@ -419,6 +428,12 @@ function ferramentas(page, quem) {
   await page.waitForTimeout(300);
   await G.shot('05-mac');
   await page.setViewportSize(dev.viewport);
+
+  // ===== Voltar ao Início =====
+  await page.click('.voltar-inicio');
+  await page.waitForSelector('h1:has-text("Início")');
+  check(await page.$('.tabbar') === null && await page.$('.modulo') !== null, '«‹ Início» volta ao ecrã dos módulos');
+  await page.click('.modulo:has-text("T1 Esmoriz")'); await page.waitForSelector('table.xl');
 
   // ===== Sair =====
   await folha('Config');

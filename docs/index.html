@@ -475,6 +475,26 @@ input[type="time"].ginput,input[type="date"].ginput{min-height:34px}
 main > .xl-wrap,main > .kpis{max-width:none}
 @media (min-width:900px){main > .xl-titulo,main > .hint{max-width:none}}
 
+/* v5.1 · Início: módulos em botões quadrados de cantos redondos */
+.modulos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:8px}
+@media (min-width:600px){.modulos{grid-template-columns:repeat(auto-fill,minmax(220px,240px))}}
+main > .modulos{max-width:none}
+.modulo{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:4px;width:100%;aspect-ratio:1/1;border:0;border-radius:32px;padding:20px;text-align:left;
+  background:var(--card);color:var(--text);box-shadow:var(--shadow);position:relative;overflow:hidden;font:inherit;transition:transform 100ms ease-out}
+.modulo:active{transform:scale(0.97)}
+.mod-ico{position:absolute;top:18px;left:18px;width:64px;height:64px;border-radius:20px;display:grid;place-items:center;background:var(--c);color:#fff}
+.mod-ico svg{width:34px;height:34px}
+.m-laranja{--c:#ea580c}
+.mod-nome{font-size:21px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.mod-sub{font-size:14px;color:var(--muted)}
+.mod-estado{margin-top:4px;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:650}
+.mod-estado.ok{background:rgb(44 122 58 / .12);color:#1d5e29}
+.mod-estado.mal{background:rgb(195 56 44 / .12);color:#9c2219}
+@media (prefers-color-scheme: dark){.mod-estado.ok{background:rgb(92 196 107 / .16);color:var(--pos)}.mod-estado.mal{background:rgb(255 107 95 / .16);color:var(--neg)}}
+.voltar-inicio{display:inline-flex;align-items:center;gap:2px;border:0;background:none;color:var(--text);font:inherit;font-size:16px;font-weight:600;padding:0 0 6px;min-height:44px;max-width:1120px}
+.voltar-inicio span{font-size:24px;line-height:1;margin-top:-2px}
+@media (min-width:900px){.top .voltar-inicio{display:flex;margin:0 auto}}
+
 /* Toque de app instalada */
 html,body{overscroll-behavior:none}
 dialog.sheet{overscroll-behavior:contain}
@@ -536,7 +556,7 @@ button,a,[role="button"],.chip,.tab,.cal-dia{touch-action:manipulation;-webkit-u
 // ===================== Configura\u00e7\u00e3o =====================
 const SUPABASE_URL = 'https://klmjdjhvsxvopctgmhyu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_L3QfJtwa_wYBCsHN4uzgXQ_rcp52nL8';
-const VERSAO = 'v5.0 \u00b7 r\u00e9plica do Excel \u00b7 dez 2026';
+const VERSAO = 'v5.1 \u00b7 dez 2026';
 const app = document.getElementById('app');
 if (!window.supabase || !window.supabase.createClient) {
   app.textContent = 'N\u00e3o foi poss\u00edvel carregar a liga\u00e7\u00e3o ao servidor. Verifica a internet e abre outra vez.';
@@ -547,7 +567,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 });
 
 const S = {
-  user: null, tab: 'mensal', loading: false, seq: 0,
+  user: null, modulo: null, tab: 'mensal', loading: false, seq: 0,
   cfg: null, fixos: [], desp: [], meses: [],
   bloqueado: false, saiuEm: 0, avisoLogin: null
 };
@@ -578,6 +598,7 @@ function append(el, kid) {
 }
 const SVGNS = 'http://www.w3.org/2000/svg';
 const ICONS = {
+  casa: ['M3 11l9-7 9 7', 'M5 10v10h14V10', 'M10 20v-5h4v5'],
   mensal: ['M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M3 9.5h18', 'M3 15h18', 'M9 4v16'],
   despesas: ['M6 3h12v18l-3-2-3 2-3-2-3 2z', 'M9 8h6', 'M9 12h6', 'M9 16h3'],
   config: ['M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M1 14h6', 'M9 8h6', 'M17 16h6']
@@ -1126,6 +1147,29 @@ function escolha(opcoes, atual, rotulo, comPonto, aoMudar) {
   return { el: box, valor: () => valor };
 }
 
+// ===================== In\u00edcio: escolher o que abrir =====================
+// Cada m\u00f3dulo \u00e9 um bot\u00e3o quadrado (cantos redondos, como os \u00edcones do iPhone). Para acrescentar outro, junta-o a MODULOS.
+const MODULOS = [
+  { id: 't1', nome: () => (S.cfg ? S.cfg.imovel.replace(/\s*\(.*$/, '') : 'T1 Esmoriz'), icone: 'casa', cor: 'm-laranja', resumo: resumoT1 }
+];
+function resumoT1() {
+  if (!S.cfg) return { linha: 'A carregar\u2026', estado: null };
+  const T = totaisMensal(linhasMensal());
+  return { linha: 'Resultado ' + fmt(T.res), estado: T.ganhar == null ? null : T.ganhar ? 'A ganhar' : 'A perder', ok: T.ganhar };
+}
+function viewInicio() {
+  return [h('div', { class: 'modulos', role: 'list' }, MODULOS.map(md => {
+    const r = md.resumo();
+    return h('div', { role: 'listitem' }, h('button', { type: 'button', class: 'modulo ' + md.cor, onclick: () => abrirModulo(md.id) },
+      h('span', { class: 'mod-ico' }, icon(ICONS[md.icone])),
+      h('span', { class: 'mod-nome', text: md.nome() }),
+      h('span', { class: 'mod-sub num', text: r.linha }),
+      r.estado ? h('span', { class: 'mod-estado ' + (r.ok ? 'ok' : 'mal'), text: r.estado }) : null));
+  }))];
+}
+function abrirModulo(id) { S.modulo = id; S.tab = 'mensal'; window.scrollTo(0, 0); render(); }
+function voltarInicio() { S.modulo = null; window.scrollTo(0, 0); render(); }
+
 // ===================== Estrutura: 3 separadores, como as folhas do Excel =====================
 const TABS = ['mensal', 'despesas', 'config'];
 const TITULOS = { mensal: 'Mensal', despesas: 'Despesas', config: 'Config' };
@@ -1136,10 +1180,16 @@ function proximoMesEmFalta() {
 }
 function render() {
   if (!S.user || S.bloqueado) return;
+  if (!S.modulo) {
+    const header = h('header', { class: 'top' }, h('div', { class: 'toprow' }, h('h1', { text: 'In\u00edcio' })));
+    app.replaceChildren(header, h('main', { 'aria-busy': S.loading ? 'true' : 'false' }, viewInicio()));
+    return;
+  }
   const views = { mensal: viewMensal, despesas: viewDespesas, config: viewConfig };
   const acoes = { mensal: () => S.cfg && abrirMes(proximoMesEmFalta()), despesas: () => S.cfg && abrirDespesa(null), config: () => S.cfg && abrirFixo(null) };
   const rotulos = { mensal: 'Registar pagamento', despesas: 'Nova despesa', config: 'Nova linha de custo fixo' };
   const header = h('header', { class: 'top' },
+    h('button', { type: 'button', class: 'voltar-inicio', onclick: voltarInicio }, h('span', { 'aria-hidden': 'true', text: '\u2039' }), ' In\u00edcio'),
     h('div', { class: 'toprow' }, h('h1', { text: S.cfg ? S.cfg.imovel.replace(/\s*\(.*$/, '') : 'GPP' }),
       h('div', { class: 'acts' }, h('button', { class: 'addbtn', type: 'button', text: '+', 'aria-label': rotulos[S.tab], onclick: acoes[S.tab] }))));
   const main = h('main', { 'aria-busy': S.loading ? 'true' : 'false' }, views[S.tab]());
@@ -1312,6 +1362,7 @@ function renderLogin(criar) {
 
 async function entrar(user) {
   S.user = user;
+  S.modulo = null;
   S.tab = 'mensal';
   S.cfg = null;
   render();
@@ -1321,7 +1372,7 @@ async function entrar(user) {
 
 sb.auth.onAuthStateChange(ev => {
   if (ev === 'SIGNED_OUT') {
-    S.user = null; S.cfg = null; S.fixos = []; S.desp = []; S.meses = []; S.tab = 'mensal';
+    S.user = null; S.cfg = null; S.fixos = []; S.desp = []; S.meses = []; S.tab = 'mensal'; S.modulo = null;
     S.bloqueado = false;
     setTimeout(() => renderLogin(false), 0);
   }
