@@ -52,6 +52,14 @@ A app abre no **Início**: um botão grande, quadrado de cantos redondos, por m�
 - Topo: total recebido, total custos, resultado acumulado, margem (resultado ÷ recebido), «Estou a ganhar?» (SIM / NÃO — a perder / Sem dados) e meses em prejuízo.
 - Na primeira entrada a app cria a Config do Excel: 700 €, dia 8, 2 rendas, prestação/condomínio/seguro por preencher e período inicial (dez 0%, jan e fev 50%) marcado para confirmar.
 
+## Como inquilino (v6.0)
+
+Segundo módulo do Início: o inverso do T1, para a casa onde **eu** sou o inquilino. Tabelas `inq_config`, `inq_despesas`, `inq_meses` (migração `20261209_v6_0_como_inquilino.sql`), com RLS por dono. Não toca nas tabelas `arr_*`.
+
+- **Config:** casa, senhorio, IBAN, renda, dia limite (por defeito 1), início e fim do contrato, caução (nº de rendas, paga, data), categorias de faturas. Começa vazia; o Mensal mostra «Por preencher» até haver renda e datas.
+- **Despesas (faturas):** mês a que diz respeito · categoria · valor · «Via senhorio» (ele paga, eu pago-lhe no mês seguinte com a renda) ou «Pago direto» (com data; só conta no custo da casa).
+- **Mensal:** resumo Mês · Estado · Total a pagar · Em dívida; um mês aberto de cada vez, com «Registar pagamento» e «Paguei o total». Total a pagar = renda × % + faturas via senhorio do mês anterior. Estado: Pago, Pago a menos, Pago a mais, Em atraso, Por pagar, Isento. Em dívida = devido até hoje − pago. Totais no fim: devido, pago, em dívida, meses em atraso, rendas, faturas, custo total e médio da casa, caução em falta.
+
 ## Segurança no iPhone
 
 - **PIN de 4 dígitos:** pedido depois do primeiro login, ao abrir a app e ao voltar a ela depois de 1 minuto fora (o conteúdo fica escondido no seletor de apps). Fica só no dispositivo, como hash PBKDF2-SHA256 com sal; nunca vai para o servidor.
