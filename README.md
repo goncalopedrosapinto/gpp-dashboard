@@ -30,6 +30,14 @@ git commit -am "..." && git push   # o GitHub Pages publica sozinho (1-2 min)
 
 ## Regras de negócio
 
+**v4.1 · Rentabilidade do imóvel arrendado** (Dinheiro › Inquilinos)
+
+- Mês a mês, como no Excel: renda devida, recebido, estado (*Certo*, *Falta X*, *A mais X*, *Em atraso*, *Por vencer*, *Isento*), custos, resultado e acumulado. No topo: resultado desde o início, «Estou a ganhar?», total recebido, total custos, margem, em dívida e meses em prejuízo. Por baixo, os custos por tipo.
+- **Custos** = despesas com a categoria do imóvel (as fixas incluídas), contadas pelo mês. A app gera as fixas de todos os meses do contrato. Mudar o valor de uma fixa só muda o mês atual por pagar: os meses anteriores ficam com o valor antigo.
+- **Renda de cada mês** (`rendas_mes`): sem linha vale a renda do inquilino; tocar num mês permite Isento (0 €), Meia renda ou Outro valor. Voltar a *Normal* apaga a linha.
+- **Pagamentos** (`recebimentos`, `tipo = 'renda'`, `mes_ref`): cada pagamento diz a que mês se refere. Por defeito, o primeiro mês com renda e sem pagamento; senão, o primeiro pago em parte. Recebimentos antigos sem `mes_ref` contam no mês da data.
+- Sai do ecrã a conta corrente com «Cobrar despesa» (as colunas `despesas.inquilino_id`/`cobrada_em` ficam, sem uso).
+
 **v3 · Life Management System (em construção, semana 1 de 4)**
 
 - **Hoje** (ecrã inicial): campo de captura, o que é para hoje (tarefas atrasadas e de hoje, pagamentos que vencem, agenda, Google), próximos 7 dias, caixa de entrada (tarefas sem data) e o registo do departamento Operações.

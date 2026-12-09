@@ -4,7 +4,7 @@
 // ===================== Configuração =====================
 const SUPABASE_URL = 'https://klmjdjhvsxvopctgmhyu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_L3QfJtwa_wYBCsHN4uzgXQ_rcp52nL8';
-const VERSAO = 'v4.0 · dez 2026';
+const VERSAO = 'v4.1 · dez 2026';
 const CATEGORIAS = ['Casa', 'Supermercado', 'Restauração', 'Transportes', 'Saúde', 'Lazer', 'Compras', 'Subscrições', 'Outros'];
 const TITULOS = { hoje: 'Hoje', trabalho: 'Trabalho', compras: 'Compras', notas: 'Notas', dinheiro: 'Dinheiro', pagar: 'Por pagar', despesas: 'Despesas', comum: 'Em comum', inquilinos: 'Inquilinos', agenda: 'Agenda', fixas: 'Fixas', ajustes: 'Ajustes' };
 const TABS = ['hoje', 'trabalho', 'agenda', 'dinheiro', 'compras', 'notas'];
@@ -20,7 +20,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 
 const S = {
   user: null, config: null, tab: 'hoje', mes: null, filtro: 'todas', loading: false, seq: 0,
-  despesas: [], atrasados: [], fixas: [], eventos: [], acertos: [], casal: null, categorias: [], contas: [], imoveis: null, inquilinos: [], receb: [], despImovel: [], imovelSel: null, diaSel: null,
+  despesas: [], atrasados: [], fixas: [], eventos: [], acertos: [], casal: null, categorias: [], contas: [], imoveis: null, inquilinos: [], receb: [], rendasMes: [], despImovel: [], imovelSel: null, diaSel: null,
   tarefas: null, registos: [], eventosSemana: [], capturaTxt: '', feitasHoje: [], semanaT: [], comprasAbertas: [],
   trab: null, trabDia: null, trabVista: 'dia', compras: null, notas: null, notaSel: null, dinSub: 'pagar', coresCat: {},
   google: { eventos: new Map(), feitos: {}, pend: {}, erro: null },
@@ -561,17 +561,28 @@ function abrirAcerto(x, saldo) {
 }
 
 // ===================== Inquilinos (imóveis arrendados) =====================
+// Rentabilidade mês a mês, como no Excel: renda devida, recebido, Certo/Errado,
+// custos do imóvel (despesas com a categoria dele) e resultado acumulado.
+const mesesGerados = new Set();
 async function carregarImoveis() {
   try {
     const res = await Promise.all([
       q(sb.from('imoveis').select('*').order('id')),
       q(sb.from('inquilinos').select('*').order('inicio')),
-      q(sb.from('recebimentos').select('*').order('data', { ascending: false }).order('id', { ascending: false }))
+      q(sb.from('recebimentos').select('*').order('data', { ascending: false }).order('id', { ascending: false })),
+      q(sb.from('rendas_mes').select('*').order('mes'))
     ]);
-    S.imoveis = res[0] || []; S.inquilinos = res[1] || []; S.receb = res[2] || [];
+    S.imoveis = res[0] || []; S.inquilinos = res[1] || []; S.receb = res[2] || []; S.rendasMes = res[3] || [];
     if (!S.imoveis.some(i => i.id === S.imovelSel)) S.imovelSel = S.imoveis.length ? S.imoveis[0].id : null;
-    const im = imovelAtual();
-    // todas as despesas do imóvel (as cobradas podem ser de outro ano)
+    const im = imovelAtual(), i = inquilinoDe(im);
+    // As despesas fixas só nascem quando o mês é aberto: garante-as em todos os meses do contrato
+    if (i) {
+      const pedidos = [];
+      for (let m = mesDe(i.inicio); m <= mesAtual(); m = addMes(m, 1)) {
+        if (!mesesGerados.has(m)) { mesesGerados.add(m); pedidos.push(q(sb.rpc('gerar_recorrentes', { p_mes: m }))); }
+      }
+      await Promise.all(pedidos);
+    }
     S.despImovel = im ? (await q(sb.from('despesas').select('*').eq('categoria', im.categoria).order('data', { ascending: false }))) || [] : [];
   } catch (e) { erro(e); }
 }
@@ -579,32 +590,50 @@ const imovelAtual = () => S.imoveis.find(i => i.id === S.imovelSel) || null;
 const inquilinoDe = im => (im ? S.inquilinos.find(i => i.imovel_id === im.id) : null) || null;
 const desdeTxt = d => 'desde ' + (d === hojeISO() ? 'hoje' : diaCurto(d));
 const nomeMesCurto = m => new Intl.DateTimeFormat('pt-PT', { month: 'long' }).format(new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1));
-// Movimentos da conta do inquilino: rendas vencidas e despesas cobradas (−), transferências recebidas (+)
-function movimentosInquilino(i) {
-  const mov = [], hoje = hojeISO(), ate = [mesAtual(), S.mes].sort()[1];
-  for (let m = i.inicio.slice(0, 8) + '01'; m <= ate; m = addMes(m, 1)) {
-    const venc = [m.slice(0, 8) + pad2(Math.min(i.dia_pagamento, ultimoDia(m))), i.inicio].sort()[1];
-    mov.push({ tipo: 'renda', data: venc, titulo: 'Renda de ' + nomeMesCurto(m), sub: venc > hoje ? 'vence ' + diaCurto(venc) : null, valor: -Number(i.renda) });
+const mesTab = m => cap(new Intl.DateTimeFormat('pt-PT', { month: 'short' }).format(new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1)).replace('.', '')) + ' ' + m.slice(2, 4);
+const sinal = v => (v > 0.005 ? '+' + fmt(v) : v < -0.005 ? '− ' + fmt(-v) : fmt(0));
+const ajusteDe = (i, m) => (S.rendasMes || []).find(r => r.inquilino_id === i.id && r.mes === m) || null;
+const rendaDoMes = (i, m) => { const a = ajusteDe(i, m); return a ? Number(a.valor) : Number(i.renda); };
+const mesDoReceb = r => r.mes_ref || mesDe(r.data);
+const vencimentoDe = (i, m) => [m.slice(0, 8) + pad2(Math.min(i.dia_pagamento, ultimoDia(m))), i.inicio].sort()[1];
+const ESTADOS = { certo: 'Certo', errado: 'Errado', atraso: 'Em atraso', porvencer: 'Por vencer', isento: 'Isento' };
+
+function mesesDoInquilino(i) {
+  const mA = mesAtual(), hoje = hojeISO(), recs = S.receb.filter(r => r.inquilino_id === i.id);
+  let ate = mA;
+  recs.forEach(r => { if (mesDoReceb(r) > ate) ate = mesDoReceb(r); });   // pagamentos adiantados
+  if (i.fim && mesDe(i.fim) < ate) ate = mesDe(i.fim);
+  const out = [];
+  let acum = 0;
+  for (let m = mesDe(i.inicio); m <= ate; m = addMes(m, 1)) {
+    const devida = rendaDoMes(i, m), rs = recs.filter(r => mesDoReceb(r) === m), recebido = soma(rs, r => r.valor);
+    const custos = m <= mA ? S.despImovel.filter(d => d.mes === m) : [];
+    const custoT = soma(custos, d => minhaParte(d)), resultado = r2(recebido - custoT);
+    acum = r2(acum + resultado);
+    const venc = vencimentoDe(i, m), dif = r2(recebido - devida);
+    const estado = !rs.length ? (devida === 0 ? 'isento' : hoje > venc ? 'atraso' : 'porvencer') : Math.abs(dif) < 0.005 ? 'certo' : 'errado';
+    out.push({ m, devida, rs, recebido, dif, estado, venc, custos, custoT, resultado, acum, ajuste: ajusteDe(i, m) });
   }
-  S.despImovel.filter(d => d.inquilino_id === i.id).forEach(d => mov.push({ tipo: 'cobranca', d: d, data: d.cobrada_em || d.data,
-    titulo: d.descricao || 'Despesa', sub: 'paga por ti ' + (d.data === hoje ? 'hoje' : 'a ' + diaCurto(d.data)), valor: -Number(d.valor) }));
-  S.receb.filter(r => r.inquilino_id === i.id).forEach(r => mov.push({ tipo: 'pagamento', r: r, data: r.data,
-    titulo: 'Transferência recebida', sub: r.nota, valor: Number(r.valor) }));
-  return mov.sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
+  return out;
 }
-function linhaMovimento(i, x) {
-  const abrir = x.tipo === 'pagamento' ? () => abrirPagamento(i, x.r) : x.tipo === 'cobranca' ? () => abrirCobrada(i, x.d) : () => abrirInquilino(i);
-  return h('button', { type: 'button', class: 'lrow', onclick: abrir },
-    h('div', { class: 'rmain' }, h('div', { class: 'rtitle', text: x.titulo }),
-      h('div', { class: 'rsub', text: [diaCurto(x.data), x.tipo === 'cobranca' ? 'cobrada' : null, x.sub].filter(Boolean).join(' · ') })),
-    h('div', { class: 'rval' + (x.valor > 0 ? ' pos' : ''), text: (x.valor > 0 ? '+' : '− ') + fmt(Math.abs(x.valor)) }),
-    h('span', { class: 'chev', text: '›', 'aria-hidden': 'true' }));
+const faltaDe = x => (x.estado === 'atraso' ? x.devida : x.estado === 'errado' && x.dif < 0 ? -x.dif : 0);
+// O mês a que um pagamento novo se refere: o primeiro com renda e sem pagamento nenhum;
+// senão, o primeiro pago só em parte
+const mesEmFalta = rows => rows.find(x => !x.rs.length && x.devida > 0) || rows.find(x => x.recebido < x.devida - 0.005) || null;
+
+function pilulaEstado(x) {
+  const t = x.estado === 'errado' ? (x.dif < 0 ? 'Falta ' + fmtC(-x.dif) : 'A mais ' + fmtC(x.dif)) : ESTADOS[x.estado];
+  return h('span', { class: 'est est-' + x.estado, text: t });
 }
+function kpi(rotulo, valor, cls) {
+  return h('div', { class: 'kpi' }, h('div', { class: 'k', text: rotulo }), h('div', { class: 'kv num' + (cls ? ' ' + cls : ''), text: valor }));
+}
+
 function viewInquilinos() {
   if (S.imoveis == null) return carregando();
   const novoImovel = h('button', { type: 'button', class: 'link b', text: 'Novo imóvel', onclick: () => abrirImovel(null) });
-  if (!S.imoveis.length) return [vazio('Regista o inquilino de cada imóvel, o que ele tem de pagar e o que te transferiu. A app faz o saldo e o balanço do imóvel.', 'Configurar imóvel', () => abrirImovel(null))];
-  const im = imovelAtual(), m = S.mes, ano = m.slice(0, 4), i = inquilinoDe(im);
+  if (!S.imoveis.length) return [vazio('Regista o imóvel arrendado e o inquilino: a app mostra mês a mês se a renda está certa, quanto te custou a casa e se estás a ganhar dinheiro.', 'Configurar imóvel', () => abrirImovel(null))];
+  const im = imovelAtual(), i = inquilinoDe(im);
   const out = [h('div', { class: 'chips scroll', role: 'group', 'aria-label': 'Imóvel' }, S.imoveis.map(x => h('button', {
     type: 'button', class: 'chip', text: x.nome, 'aria-pressed': String(x.id === S.imovelSel), onclick: async () => { S.imovelSel = x.id; await carregarImoveis(); render(); }
   })))];
@@ -613,103 +642,156 @@ function viewInquilinos() {
       h('div', { class: 'linha-acoes' }, h('button', { type: 'button', class: 'link b', text: 'Editar imóvel', onclick: () => abrirImovel(im) }), novoImovel));
     return out;
   }
-  // Saldo até ao fim do mês que estás a ver (a renda desse mês conta, mesmo que ainda não tenha vencido)
-  const fimMes = m.slice(0, 8) + pad2(ultimoDia(m)), atual = m === mesAtual();
-  const mov = movimentosInquilino(i).filter(x => x.data <= fimMes), saldo = r2(soma(mov, x => x.valor));   // negativo = deve
-  const rendaFutura = mov.find(x => x.tipo === 'renda' && x.data.slice(0, 7) === m.slice(0, 7) && x.data > hojeISO());
-  out.push(group(h('div', { class: 'hero' },
-    h('div', { class: 'k', text: i.nome + ' · ' + desdeTxt(i.inicio) + ' · renda ' + fmt(i.renda) }),
-    h('div', { class: 'big ' + (saldo < -0.005 ? 'neg' : 'pos'), text: saldo < -0.005 ? 'Deve ' + fmt(-saldo) : saldo > 0.005 ? 'A crédito ' + fmt(saldo) : 'Tem tudo pago' }),
-    h('div', { class: 'k', text: [atual ? 'até hoje e a renda deste mês' : 'até ao fim de ' + mesMin(m), rendaFutura ? 'a renda de ' + nomeMesCurto(m) + ' vence a ' + diaCurto(rendaFutura.data) : null].filter(Boolean).join(' · ') }),
-    h('button', { type: 'button', class: 'btn primary', text: 'Recebi uma transferência', onclick: () => abrirPagamento(i, null, saldo < 0 ? -saldo : null) }),
-    h('div', { class: 'linha-acoes', style: 'margin:8px 0 0' },
-      h('button', { type: 'button', class: 'link b', text: 'Cobrar despesa', onclick: () => abrirCobranca(i) }),
-      h('button', { type: 'button', class: 'link b', text: 'Editar', 'aria-label': 'Editar inquilino ' + i.nome, onclick: () => abrirInquilino(i) })))));
-  out.push(hint('Saldo = rendas + despesas cobradas − transferências recebidas, desde o início do contrato até ao fim do mês que estás a ver.'));
-  const doMes = mov.filter(x => x.data.slice(0, 7) === m.slice(0, 7)).reverse();
-  out.push(glabel('Movimentos de ' + mesMin(m)));
-  out.push(doMes.length ? lista(doMes.map(x => linhaMovimento(i, x))) : hint(m < i.inicio.slice(0, 8) + '01' ? 'O contrato começa a ' + diaLongo(i.inicio) + '.' : 'Sem movimentos neste mês.'));
+  const rows = mesesDoInquilino(i), mA = mesAtual();
+  const passados = rows.filter(x => x.m <= mA);
+  const recT = soma(rows, x => x.recebido), custoT = soma(passados, x => x.custoT), resT = r2(recT - custoT);
+  const divida = soma(rows, faltaDe), prejuizo = passados.filter(x => x.resultado < -0.005).length;
+  const este = rows.find(x => x.m === mA);
+  const ganhar = resT >= -0.005;
 
-  // Balanço do imóvel: recebido − despesas do imóvel, desde o início do contrato (total e do mês)
-  const rec = S.receb.filter(r => r.imovel_id === im.id && r.data >= i.inicio);
-  const desp = S.despImovel.filter(d => d.data >= i.inicio);
-  const recT = soma(rec, r => r.valor), despT = soma(desp, d => d.valor), balT = r2(recT - despT);
-  const doM = x => x.data.slice(0, 7) === m.slice(0, 7);
-  const recM = soma(rec.filter(doM), r => r.valor), despM = soma(desp.filter(doM), d => d.valor), balM = r2(recM - despM);
-  const sinal = v => (v > 0 ? '+' : '') + fmt(v);
-  out.push(glabel('Balanço de ' + im.nome), group(
-    h('div', { class: 'hero' }, h('div', { class: 'k', text: 'Total ' + desdeTxt(i.inicio) }), h('div', { class: 'big ' + (balT >= 0 ? 'pos' : 'neg'), text: sinal(balT) })),
-    kv('Recebido', fmt(recT), 'pos'), kv('Despesas do imóvel', '− ' + fmt(despT))));
-  out.push(glabel(cap(mesMin(m))), group(
-    kv('Recebido', fmt(recM), 'pos'), kv('Despesas do imóvel', '− ' + fmt(despM)),
-    kv('Balanço do mês', sinal(balM), 'strong' + (balM < 0 ? ' neg' : ''))),
-    hint('Recebido menos as despesas com a categoria «' + im.categoria + '» (pagas por ti), desde o início do contrato. Antes de impostos: as rendas pagam IRS (categoria F).'));
-  out.push(h('div', { class: 'linha-acoes' }, h('button', { type: 'button', class: 'link b', text: 'Editar imóvel', onclick: () => abrirImovel(im) }), novoImovel));
+  // 1. Estou a ganhar?
+  out.push(group(h('div', { class: 'hero' },
+    h('div', { class: 'k', text: 'Resultado desde ' + mesMin(mesDe(i.inicio)) }),
+    h('div', { class: 'big ' + (ganhar ? 'pos' : 'neg'), text: sinal(resT) }),
+    h('span', { class: 'pill ' + (ganhar ? 'ok' : 'mal'), text: 'Estou a ganhar? ' + (ganhar ? 'Sim' : 'Não') }),
+    h('div', { class: 'k', style: 'margin-top:10px', text: i.nome + ' · renda ' + fmtC(i.renda) + ' · paga até dia ' + i.dia_pagamento }),
+    h('button', { type: 'button', class: 'btn primary', text: 'Registar pagamento', onclick: () => abrirPagamento(i, null) }),
+    h('div', { class: 'linha-acoes', style: 'margin:8px 0 0' },
+      h('button', { type: 'button', class: 'link b', text: 'Editar inquilino', onclick: () => abrirInquilino(i) }),
+      h('button', { type: 'button', class: 'link b', text: 'Editar imóvel', onclick: () => abrirImovel(im) })))));
+
+  // 2. Números principais
+  out.push(h('div', { class: 'group kpis' },
+    kpi('Total recebido', fmt(recT), 'pos'),
+    kpi('Total custos', fmt(custoT)),
+    kpi('Margem', recT > 0 ? (resT < 0 ? '− ' + pctTxt(-resT / recT * 100) : pctTxt(resT / recT * 100)) : '—', resT < -0.005 ? 'neg' : null),
+    kpi('Em dívida', divida > 0.005 ? fmt(divida) : 'Nada', divida > 0.005 ? 'neg' : null),
+    kpi('Meses em prejuízo', String(prejuizo) + ' de ' + passados.length, prejuizo ? 'neg' : null),
+    kpi('Este mês', este ? sinal(este.resultado) : '—', este && este.resultado < -0.005 ? 'neg' : este && este.resultado > 0.005 ? 'pos' : null)));
+
+  // 3. Mês a mês (a tabela do Excel)
+  out.push(glabel('Mês a mês'));
+  const th = t => h('th', { scope: 'col', text: t });
+  const tabela = h('table', { class: 'tabela' },
+    h('caption', { class: 'sr-only', text: 'Rentabilidade de ' + im.nome + ' mês a mês' }),
+    h('thead', null, h('tr', null, th('Mês'), th('Renda'), th('Recebido'), th('Estado'), th('Custos'), th('Resultado'), th('Acumulado'))),
+    h('tbody', null, rows.map(x => h('tr', { class: x.m === mA ? 'atual' : null, onclick: () => abrirMesImovel(i, x.m) },
+      h('th', { scope: 'row' }, h('button', { type: 'button', class: 'mesbtn', text: mesTab(x.m), 'aria-label': mesTab(x.m) + ', ver ' + mesMin(x.m) })),
+      h('td', { class: 'num', text: x.devida === 0 ? '0 €' : fmtC(x.devida) }),
+      h('td', { class: 'num', text: x.rs.length ? fmtC(x.recebido) : '—' }),
+      h('td', null, pilulaEstado(x)),
+      h('td', { class: 'num', text: x.m > mA ? '—' : x.custoT ? '− ' + fmtC(x.custoT) : '0 €' }),
+      h('td', { class: 'num b ' + (x.resultado < -0.005 ? 'neg' : x.resultado > 0.005 ? 'pos' : ''), text: x.m > mA && !x.rs.length ? '—' : sinal(x.resultado) }),
+      h('td', { class: 'num ' + (x.acum < -0.005 ? 'neg' : x.acum > 0.005 ? 'pos' : ''), text: sinal(x.acum) })))),
+    h('tfoot', null, h('tr', null, h('th', { scope: 'row', text: 'Total' }),
+      h('td', { class: 'num', text: fmtC(soma(rows, x => x.devida)) }), h('td', { class: 'num', text: fmtC(recT) }), h('td'),
+      h('td', { class: 'num', text: '− ' + fmtC(custoT) }), h('td', { class: 'num b ' + (resT < -0.005 ? 'neg' : 'pos'), text: sinal(resT) }), h('td'))));
+  out.push(h('div', { class: 'group tabela-wrap', tabindex: '0', role: 'region', 'aria-label': 'Tabela mês a mês' }, tabela));
+  out.push(hint('Toca num mês para ver os pagamentos e os custos, ou mudar a renda desse mês (isento, meia renda). Desliza a tabela para o lado se não couber.'));
+
+  // 4. Para onde vai o dinheiro (custos por despesa)
+  const porNome = {};
+  passados.forEach(x => x.custos.forEach(d => { const n = d.descricao || d.categoria || 'Sem descrição'; porNome[n] = r2((porNome[n] || 0) + minhaParte(d)); }));
+  const nomes = Object.keys(porNome).sort((a, b) => porNome[b] - porNome[a]), maxC = nomes.length ? porNome[nomes[0]] : 0;
+  out.push(glabel('Custos por tipo'));
+  out.push(nomes.length ? lista(nomes.map((n, k) => h('div', { class: 'catrow' },
+    h('div', { class: 'cattop' }, h('span', { text: n }), h('span', { class: 'num', text: fmt(porNome[n]) + (custoT ? ' · ' + Math.round(porNome[n] / custoT * 100) + '%' : '') })),
+    h('div', { class: 'bar ' + CORES[k % CORES.length], style: 'width:' + Math.max(2, Math.round(porNome[n] / (maxC || 1) * 100)) + '%', 'aria-hidden': 'true' }))))
+    : hint('Ainda não há despesas com a categoria «' + im.categoria + '». As fixas (prestação, condomínio, seguro) entram sozinhas todos os meses.'));
+  out.push(hint('Custos = despesas com a categoria «' + im.categoria + '», incluindo as fixas. Quando uma fixa muda de valor, os meses anteriores ficam com o valor antigo. Antes de impostos.'));
+  out.push(h('div', { class: 'linha-acoes' }, novoImovel));
   return out;
 }
-// Cobrar ao inquilino uma despesa do imóvel (já paga por ti, mesmo noutro mês, ou nova)
-function abrirCobranca(i) {
-  const im = imovelAtual();
-  const livres = S.despImovel.filter(d => !d.inquilino_id);
-  const valor = h('input', { class: 'valorin', type: 'text', inputmode: 'decimal', placeholder: '0,00', 'aria-label': 'Valor a cobrar', 'aria-required': 'true' });
-  const desc = h('input', { class: 'ginput', type: 'text', maxlength: '80', autocapitalize: 'sentences', 'aria-label': 'Descrição', 'aria-required': 'true', placeholder: 'Ex.: Água de janeiro' });
-  const pagaEm = h('input', { class: 'ginput', type: 'date', 'aria-label': 'Paguei em', 'aria-required': 'true', value: hojeISO() });
-  const existente = h('select', { class: 'ginput', 'aria-label': 'Despesa já registada' }, h('option', { value: '', text: 'Escolher…' }),
-    livres.map(d => h('option', { value: String(d.id), text: (d.descricao || 'Sem descrição') + ' · ' + diaCurto(d.data) + ' · ' + fmt(d.valor) })));
-  const cobrarEm = h('input', { class: 'ginput', type: 'date', 'aria-label': 'Cobrar em', 'aria-required': 'true', value: hojeISO() });
-  const gNova = group(grow('Descrição', desc), grow('Paguei em', pagaEm));
-  const gExist = group(grow('Despesa', existente));
-  const draw = v => { gNova.hidden = valor.hidden = v !== 'nova'; gExist.hidden = v !== 'existente'; };
-  const modo = escolha([['Já registada', 'existente'], ['Nova', 'nova']], livres.length ? 'existente' : 'nova', 'Despesa já registada ou nova', false, draw);
-  draw(livres.length ? 'existente' : 'nova');
+
+// Detalhe de um mês: renda desse mês, pagamentos, custos e resultado
+function abrirMesImovel(i, m) {
+  const x = mesesDoInquilino(i).find(r => r.m === m);
+  if (!x) return;
+  const base = Number(i.renda), meia = r2(base / 2), a = x.ajuste;
+  const modoIni = !a ? 'normal' : Number(a.valor) === 0 ? 'isento' : Math.abs(Number(a.valor) - meia) < 0.005 ? 'meia' : 'outro';
+  const outro = campoValor(modoIni === 'outro' ? a.valor : null, 'Valor da renda deste mês');
+  const gOutro = group(grow('Valor (€)', outro));
+  const draw = v => { gOutro.hidden = v !== 'outro'; };
+  const modo = escolha([['Normal · ' + fmtC(base), 'normal'], ['Isento', 'isento'], ['Meia · ' + fmtC(meia), 'meia'], ['Outro valor', 'outro']], modoIni, 'Renda deste mês', false, draw);
+  draw(modoIni);
   let s;
-  s = sheet('Cobrar a ' + i.nome, [group(h('div', { class: 'pad' }, modo.el)), valor, gNova, gExist, group(grow('Cobrar em', cobrarEm)),
-    hint('Podes cobrar uma despesa que pagaste noutro mês: conta na conta de ' + i.nome + ' na data «Cobrar em».')], async () => {
-    if (!cobrarEm.value) return s.erro('Indica quando a cobras.', cobrarEm);
-    if (modo.valor() === 'existente') {
-      if (!existente.value) return s.erro(livres.length ? 'Escolhe a despesa.' : 'Não há despesas do imóvel por cobrar. Escolhe «Nova».', existente);
-      await q(sb.from('despesas').update({ inquilino_id: i.id, cobrada_em: cobrarEm.value }).eq('id', Number(existente.value)));
-    } else {
-      const v = validarValor(s, valor); if (v === null) return false;
-      if (!desc.value.trim()) return s.erro('Diz o que é (ex.: Água de janeiro).', desc);
-      if (!pagaEm.value) return s.erro('Indica quando a pagaste.', pagaEm);
-      await q(sb.from('despesas').insert({ valor: v, descricao: desc.value.trim(), data: pagaEm.value, categoria: im.categoria, pago: true, inquilino_id: i.id, cobrada_em: cobrarEm.value }));
+  const irPara2 = fn => () => { s.fechar(); fn(); };
+  const pags = x.rs.map(r => h('button', { type: 'button', class: 'lrow', onclick: irPara2(() => abrirPagamento(i, r)) },
+    h('div', { class: 'rmain' }, h('div', { class: 'rtitle', text: 'Pagamento recebido' }), h('div', { class: 'rsub', text: [diaCurto(r.data), r.nota].filter(Boolean).join(' · ') })),
+    h('div', { class: 'rval pos', text: '+' + fmt(r.valor) }), h('span', { class: 'chev', text: '›', 'aria-hidden': 'true' })));
+  const custos = x.custos.slice().sort((p, q2) => Number(q2.valor) - Number(p.valor)).map(d => h('button', { type: 'button', class: 'lrow', onclick: irPara2(() => abrirDespesa(d)) },
+    h('div', { class: 'rmain' }, h('div', { class: 'rtitle', text: d.descricao || 'Sem descrição' }),
+      h('div', { class: 'rsub' + (d.estimado ? ' warn' : ''), text: [diaCurto(d.data), d.recorrente_id ? 'fixa' : null, d.estimado ? 'estimativa' : null, !d.pago ? 'por pagar' : null].filter(Boolean).join(' · ') })),
+    h('div', { class: 'rval', text: '− ' + (d.estimado ? '≈ ' : '') + fmt(minhaParte(d)) }), h('span', { class: 'chev', text: '›', 'aria-hidden': 'true' })));
+  const falta = x.recebido < x.devida - 0.005 ? r2(x.devida - x.recebido) : 0;
+  s = sheet(cap(mesMin(m)), [
+    h('div', { class: 'split', style: 'margin-bottom:10px' }, pilulaEstado(x)),
+    glabel('Renda deste mês', 'h3'),
+    group(h('div', { class: 'pad' }, modo.el)), gOutro,
+    glabel('Pagamentos', 'h3'),
+    pags.length ? lista(pags) : hint(x.devida === 0 ? 'Mês isento: não há renda a receber.' : 'Ainda não registaste nenhum pagamento deste mês. Vence a ' + diaLongo(x.venc).replace('Hoje · ', '') + '.'),
+    falta || !pags.length ? h('button', { type: 'button', class: 'btn ghost', text: 'Registar pagamento de ' + nomeMesCurto(m), onclick: irPara2(() => abrirPagamento(i, null, m)) }) : null,
+    h('div', { style: 'height:18px' }),
+    glabel('Custos de ' + nomeMesCurto(m), 'h3'),
+    m > mesAtual() ? hint('Os custos entram quando o mês chegar.') : custos.length ? lista(custos) : hint('Sem despesas «' + imovelAtual().categoria + '» neste mês.'),
+    h('div', { style: 'height:18px' }),
+    group(kv('Renda devida', fmt(x.devida)), kv('Recebido', fmt(x.recebido), 'pos'), kv('Custos', '− ' + fmt(x.custoT)),
+      kv('Resultado do mês', sinal(x.resultado), 'strong ' + (x.resultado < -0.005 ? 'neg' : 'pos')),
+      kv('Acumulado', sinal(x.acum), x.acum < -0.005 ? 'neg' : 'pos'))
+  ], async () => {
+    const v = modo.valor();
+    let valor = v === 'isento' ? 0 : v === 'meia' ? meia : v === 'outro' ? validarValor(s, outro, true) : null;
+    if (v === 'outro' && valor === null) return false;
+    if (v === 'normal') { if (a) await q(sb.from('rendas_mes').delete().eq('id', a.id)); }
+    else {
+      const nota = v === 'isento' ? 'Isento' : v === 'meia' ? 'Meia renda' : null;
+      if (a) await q(sb.from('rendas_mes').update({ valor: valor, nota: nota }).eq('id', a.id));
+      else await q(sb.from('rendas_mes').insert({ inquilino_id: i.id, mes: m, valor: valor, nota: nota }));
     }
-    await carregarImoveis(); await recarregar(); toast('Cobrada a ' + i.nome);
+    await carregarImoveis(); render(); toast('Renda de ' + nomeMesCurto(m) + ': ' + (v === 'normal' ? fmtC(base) : v === 'isento' ? 'isento' : fmtC(valor)));
   });
 }
-function abrirCobrada(i, d) {
-  const cobrarEm = h('input', { class: 'ginput', type: 'date', 'aria-label': 'Cobrar em', 'aria-required': 'true', value: d.cobrada_em || d.data });
-  let s;
-  s = sheet('Despesa cobrada', [h('div', { class: 'valorin', text: fmt(d.valor) }), h('div', { class: 'split', text: (d.descricao || 'Despesa') + ' · paga por ti a ' + diaCurto(d.data) }),
-    group(grow('Cobrar em', cobrarEm)),
-    h('button', { type: 'button', class: 'btn', text: 'Deixar de cobrar a ' + i.nome, onclick: async () => {
-      await q(sb.from('despesas').update({ inquilino_id: null, cobrada_em: null }).eq('id', d.id)); s.fechar(); await carregarImoveis(); render(); toast('Deixou de ser cobrada');
-    } })], async () => {
-    if (!cobrarEm.value) return s.erro('Indica quando a cobras.', cobrarEm);
-    await q(sb.from('despesas').update({ cobrada_em: cobrarEm.value }).eq('id', d.id));
-    await carregarImoveis(); render(); toast('Guardado');
-  });
-}
-// O que o inquilino transferiu (um valor total; o saldo diz o que fica a dever)
-function abrirPagamento(i, r, sugestao) {
-  const novo = !r, im = imovelAtual();
-  const valor = h('input', { class: 'valorin pos', type: 'text', inputmode: 'decimal', placeholder: '0,00', 'aria-label': 'Valor transferido', 'aria-required': 'true',
-    value: r ? toInput(r.valor) : (ok(sugestao) ? toInput(sugestao) : '') });
+
+// Pagamento recebido do inquilino: valor, a que mês se refere e data
+function abrirPagamento(i, r, mesPreset) {
+  const novo = !r, im = imovelAtual(), rows = mesesDoInquilino(i), mA = mesAtual();
+  const emFalta = mesEmFalta(rows);
+  const mesIni = r ? mesDoReceb(r) : (mesPreset || (emFalta ? emFalta.m : (rows.length && rows[rows.length - 1].m >= mA ? addMes(rows[rows.length - 1].m, 1) : mA)));
+  const faltaEm = m => { const x = rows.find(y => y.m === m); return x ? r2(x.devida - x.recebido) : rendaDoMes(i, m); };
+  const sug = r ? null : Math.max(0, faltaEm(mesIni)) || rendaDoMes(i, mesIni);
+  const valor = h('input', { class: 'valorin pos', type: 'text', inputmode: 'decimal', placeholder: '0,00', 'aria-label': 'Valor recebido', 'aria-required': 'true',
+    value: r ? toInput(r.valor) : (sug ? toInput(sug) : '') });
+  const opcoes = [];
+  const fimOp = [addMes(mA, 2), mesIni].sort()[1];
+  for (let m = mesDe(i.inicio); m <= fimOp; m = addMes(m, 1)) opcoes.push(m);
+  const mesSel = h('select', { class: 'ginput', 'aria-label': 'Referente a' }, opcoes.map(m => h('option', { value: m, text: cap(mesMin(m)), selected: m === mesIni })));
   const data = h('input', { class: 'ginput', type: 'date', 'aria-label': 'Data', 'aria-required': 'true', value: r ? r.data : hojeISO() });
-  const nota = h('input', { class: 'ginput', type: 'text', maxlength: '120', placeholder: 'Opcional (ex.: renda + água)', 'aria-label': 'Nota', value: r ? (r.nota || '') : '' });
+  const nota = h('input', { class: 'ginput', type: 'text', maxlength: '120', placeholder: 'Opcional', 'aria-label': 'Nota', value: r ? (r.nota || '') : '' });
+  const info = h('div', { class: 'split' });
+  const desenhar = () => {
+    const m = mesSel.value, dev = rendaDoMes(i, m), x = rows.find(y => y.m === m), ja = x ? x.recebido - (r && mesDoReceb(r) === m ? Number(r.valor) : 0) : 0;
+    info.textContent = 'renda de ' + nomeMesCurto(m) + ': ' + (dev === 0 ? 'isento' : fmt(dev)) + (ja > 0.005 ? ' · já recebeste ' + fmt(ja) : '');
+  };
+  mesSel.addEventListener('change', () => {
+    desenhar();
+    if (novo) { const f = faltaEm(mesSel.value); valor.value = toInput(f > 0 ? f : rendaDoMes(i, mesSel.value)); }
+  });
+  desenhar();
   let s;
-  s = sheet(novo ? i.nome + ' transferiu' : 'Editar transferência', [valor, h('div', { class: 'split', text: novo && ok(sugestao) ? 'é o que deve agora · muda se transferiu outro valor' : 'recebido · ' + im.nome }),
-    group(grow('Data', data), grow('Nota', nota)),
-    novo ? null : botaoApagar('Apagar transferência', 'Apagar esta transferência?', fmt(r.valor) + ' de ' + diaCurto(r.data) + '. O saldo de ' + i.nome + ' volta a contar sem ela.', async () => {
-      await q(sb.from('recebimentos').delete().eq('id', r.id)); s.fechar(); await carregarImoveis(); render(); toast('Transferência apagada');
+  s = sheet(novo ? 'Pagamento de ' + i.nome : 'Editar pagamento', [valor, info,
+    group(grow('Referente a', mesSel), grow('Data', data), grow('Nota', nota)),
+    hint('Escreve o valor que recebeste. Se for diferente da renda desse mês, aparece «Errado» com a diferença.'),
+    novo ? null : botaoApagar('Apagar pagamento', 'Apagar este pagamento?', fmt(r.valor) + ' de ' + diaCurto(r.data) + '.', async () => {
+      await q(sb.from('recebimentos').delete().eq('id', r.id)); s.fechar(); await carregarImoveis(); render(); toast('Pagamento apagado');
     }, () => s)], async () => {
     const v = validarValor(s, valor); if (v === null) return false;
     if (!data.value) return s.erro('Indica a data.', data);
-    const payload = { imovel_id: im.id, inquilino_id: i.id, valor: v, data: data.value, nota: nota.value.trim() || null };
-    if (novo) await q(sb.from('recebimentos').insert(Object.assign({ tipo: 'outro' }, payload)));
+    const payload = { imovel_id: im.id, inquilino_id: i.id, valor: v, data: data.value, nota: nota.value.trim() || null, tipo: 'renda', mes_ref: mesSel.value };
+    if (novo) await q(sb.from('recebimentos').insert(payload));
     else await q(sb.from('recebimentos').update(payload).eq('id', r.id));
-    await carregarImoveis(); render(); toast(novo ? 'Transferência registada' : 'Transferência guardada');
+    await carregarImoveis(); render();
+    const x = mesesDoInquilino(i).find(y => y.m === mesSel.value);
+    toast(x ? nomeMesCurto(x.m).replace(/^./, c => c.toUpperCase()) + ': ' + (x.estado === 'certo' ? 'certo' : x.estado === 'errado' ? (x.dif < 0 ? 'falta ' + fmt(-x.dif) : 'a mais ' + fmt(x.dif)) : 'registado') : 'Pagamento registado');
   });
   valor.focus(); valor.select();
 }
@@ -745,7 +827,7 @@ function abrirInquilino(i) {
   s = sheet(novo ? 'Novo inquilino' : 'Editar inquilino', [
     group(grow('Nome', nome), grow('Data de início', inicio)),
     group(grow('Renda mensal (€)', renda), grow('Dia de pagamento', dia)),
-    hint('O balanço do imóvel conta a partir da data de início. Se o contrato for renovado com a mesma pessoa, não precisas de mudar nada; se a renda mudar, atualiza-a aqui.'),
+    hint('A rentabilidade conta a partir do mês de início. Meses com renda diferente (isento, meia renda) mudam-se tocando no mês, na tabela. Se a renda mudar para sempre, atualiza-a aqui.'),
     novo ? null : botaoApagar('Apagar inquilino', 'Apagar «' + i.nome + '»?', 'Os recebimentos ficam, sem inquilino associado.', async () => {
       await q(sb.from('inquilinos').delete().eq('id', i.id)); s.fechar(); await carregarImoveis(); render(); toast('Inquilino apagado');
     }, () => s)], async () => {
@@ -1994,8 +2076,8 @@ function render() {
   if (!S.user || S.bloqueado) return;
   const views = { hoje: viewHoje, trabalho: viewTrabalho, compras: viewCompras, notas: viewNotas, pagar: viewPagar, despesas: viewDespesas, comum: viewComum, inquilinos: viewInquilinos, agenda: viewAgenda, fixas: viewFixas, ajustes: viewAjustes };
   const foca = id => () => { const c = document.getElementById(id); if (c) c.focus(); };
-  const acoes = { hoje: foca('captura'), trabalho: () => { if (S.trabVista === 'semana') { S.trabVista = 'dia'; render(); } foca('nova-trab')(); }, compras: foca('nova-compra'), notas: novaNota, pagar: () => abrirDespesa(), despesas: () => abrirDespesa(), comum: S.casal ? () => abrirDespesa(null, { comum: true }) : null, inquilinos: null, agenda: () => abrirEvento(null, S.diaSel), fixas: () => abrirFixa() };
-  const rotulos = { hoje: 'Nova tarefa', trabalho: 'Nova tarefa de trabalho', compras: 'Novo artigo', notas: 'Nova página', pagar: 'Nova despesa', despesas: 'Nova despesa', comum: 'Nova despesa em comum', inquilinos: 'Novo recebimento', agenda: 'Novo evento', fixas: 'Nova despesa fixa' };
+  const acoes = { hoje: foca('captura'), trabalho: () => { if (S.trabVista === 'semana') { S.trabVista = 'dia'; render(); } foca('nova-trab')(); }, compras: foca('nova-compra'), notas: novaNota, pagar: () => abrirDespesa(), despesas: () => abrirDespesa(), comum: S.casal ? () => abrirDespesa(null, { comum: true }) : null, inquilinos: S.imoveis && inquilinoDe(imovelAtual()) ? () => abrirPagamento(inquilinoDe(imovelAtual()), null) : null, agenda: () => abrirEvento(null, S.diaSel), fixas: () => abrirFixa() };
+  const rotulos = { hoje: 'Nova tarefa', trabalho: 'Nova tarefa de trabalho', compras: 'Novo artigo', notas: 'Nova página', pagar: 'Nova despesa', despesas: 'Nova despesa', comum: 'Nova despesa em comum', inquilinos: 'Registar pagamento', agenda: 'Novo evento', fixas: 'Nova despesa fixa' };
   const botoes = h('div', { class: 'acts' },
     S.tab === 'hoje' || DIN.includes(S.tab) ? h('button', { class: 'gearbtn', type: 'button', 'aria-label': 'Ajustes', onclick: () => irPara('ajustes') }, icon(ICONS.ajustes)) : null,
     S.tab === 'despesas' || S.tab === 'pagar' ? h('button', { class: 'gearbtn', type: 'button', 'aria-label': 'Despesas fixas', onclick: () => irPara('fixas') }, icon(ICONS.fixas)) : null,
@@ -2005,7 +2087,7 @@ function render() {
   const din = DIN.includes(S.tab);
   const header = h('header', { class: 'top' },
     h('div', { class: 'toprow' }, h('h1', { text: din ? 'Dinheiro' : TITULOS[S.tab] }), botoes),
-    din ? h('div', { class: 'sub-top' }, segDinheiro(), mesNav()) : S.tab === 'agenda' ? h('div', { class: 'sub-top' }, mesNav()) : null);
+    din ? h('div', { class: 'sub-top' }, segDinheiro(), S.tab === 'inquilinos' ? null : mesNav()) : S.tab === 'agenda' ? h('div', { class: 'sub-top' }, mesNav()) : null);
   const main = h('main', { 'aria-busy': S.loading ? 'true' : 'false' }, views[S.tab]());
   const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Separadores' }, TABS.map(t => {
     const on = S.tab === t || (t === 'dinheiro' && din);

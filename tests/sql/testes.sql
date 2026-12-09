@@ -570,6 +570,35 @@ do $$ begin
 end $$;
 reset role;
 
+\echo '--- T20b: renda de cada mês (isento / meia renda) ---'
+set role authenticated;
+set request.jwt.claim.sub = '55555555-5555-5555-5555-555555555555';
+do $$ declare iq bigint; begin
+  select id into iq from inquilinos where nome = 'Ana';
+  insert into rendas_mes (inquilino_id, mes, valor, nota) values (iq, '2026-12-01', 0, 'Isento'), (iq, '2027-01-01', 325, 'Meia renda');
+  begin insert into rendas_mes (inquilino_id, mes, valor) values (iq, '2026-12-01', 10); raise exception 'T20b falhou: dois valores no mesmo mes';
+  exception when unique_violation then null; end;
+  begin insert into rendas_mes (inquilino_id, mes, valor) values (iq, '2027-02-15', 10); raise exception 'T20b falhou: mes sem ser dia 1';
+  exception when check_violation then null; end;
+  begin insert into rendas_mes (inquilino_id, mes, valor) values (iq, '2027-03-01', -1); raise exception 'T20b falhou: renda negativa';
+  exception when check_violation then null; end;
+  if (select sum(valor) from rendas_mes) <> 325 then raise exception 'T20b falhou: soma'; end if;
+end $$;
+select id as iq_ana from inquilinos where nome = 'Ana' \gset
+select set_config('t.iq_ana', :'iq_ana', false);
+set request.jwt.claim.sub = '66666666-6666-6666-6666-666666666666';
+do $$ begin
+  if exists (select 1 from rendas_mes) then raise exception 'T20b falhou: Bia ve as rendas do Gonçalo'; end if;
+end $$;
+do $$ begin
+  begin
+    execute 'insert into rendas_mes (inquilino_id, mes, valor) values (' || current_setting('t.iq_ana') || ', ''2027-04-01'', 1)';
+    raise exception 'T20b falhou: Bia escreveu renda num inquilino que nao e dela';
+  exception when insufficient_privilege then null; end;
+  raise notice 'rendas por mes: OK';
+end $$;
+reset role;
+
 \echo '--- T21: tarefas, datas em portugues, captura pelo Atalho e registos ---'
 do $$ declare h date := '2026-11-20'; begin  -- sexta-feira
   if ler_data_pt('Ligar ao seguro amanhã', h) <> '2026-11-21' then raise exception 'T21 falhou: amanhã'; end if;

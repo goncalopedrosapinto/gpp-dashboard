@@ -123,6 +123,34 @@ ul.group > li:not(:last-child)::after{content:"";position:absolute;left:18px;rig
 .rval.neg,.big.neg{color:var(--neg)}
 .pill{display:inline-block;margin-top:10px;padding:4px 10px;border-radius:12px;font-size:13px;font-weight:600}
 .pill.warn{background:var(--warn-bg);color:var(--warn-text)}
+.pill.ok{background:rgb(44 122 58 / .12);color:#1d5e29}
+.pill.mal{background:rgb(195 56 44 / .12);color:#9c2219}
+/* Inquilinos: números principais e tabela mês a mês (como no Excel) */
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);margin-top:14px}
+@media (min-width:560px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.kpi{background:var(--card);padding:14px 18px;min-width:0}
+.kpi .k{font-size:13px}
+.kv{font-size:20px;font-weight:700;letter-spacing:-.02em;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tabela-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tabela{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tabela th,.tabela td{padding:11px 8px;text-align:right;border-bottom:1px solid var(--line)}
+.tabela thead th{font-size:12px;font-weight:650;color:var(--muted);padding-top:14px;padding-bottom:9px}
+.tabela th:first-child,.tabela td:first-child{text-align:left;padding-left:16px;position:sticky;left:0;background:var(--card);z-index:1}
+.tabela td:nth-child(4){text-align:center}
+.tabela tbody tr{cursor:pointer}
+.tabela tbody tr:active td,.tabela tbody tr:active th{background:var(--press)}
+.tabela tr.atual th,.tabela tr.atual td{background:var(--card2)}
+.tabela tfoot th,.tabela tfoot td,.tabela tfoot th:first-child{font-weight:700;border-bottom:0;background:var(--card2)}
+.tabela .b{font-weight:700}
+.tabela td.pos{color:var(--pos)} .tabela td.neg{color:var(--neg)}
+.mesbtn{border:0;background:none;color:var(--text);font:inherit;font-weight:650;padding:0;min-height:24px;position:relative}
+.mesbtn::after{content:"";position:absolute;inset:-12px -10px -12px -16px}
+.est{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12.5px;font-weight:650;white-space:nowrap}
+.est-certo{background:rgb(44 122 58 / .13);color:#1d5e29}
+.est-errado,.est-atraso{background:rgb(195 56 44 / .12);color:#9c2219}
+.est-porvencer{background:var(--chip);color:var(--muted)}
+.est-isento{background:rgb(77 120 209 / .13);color:#2b55a8}
+@media (prefers-color-scheme: dark){.est-certo,.pill.ok{background:rgb(92 196 107 / .16)}.est-errado,.est-atraso,.pill.mal{background:rgb(255 107 95 / .16)}.est-isento{background:rgb(122 158 230 / .18);color:var(--azul)}.pill.ok{color:var(--pos)}.pill.mal{color:var(--neg)}.est-certo{color:var(--pos)}.est-errado,.est-atraso{color:var(--neg)}}
 
 /* Cartões do painel */
 .cartao{background:var(--card);border-radius:var(--r-card);box-shadow:var(--shadow);padding:18px 18px 14px;min-width:0}
