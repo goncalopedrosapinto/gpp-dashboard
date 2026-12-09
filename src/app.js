@@ -243,6 +243,7 @@ function linhaFixoEm(tipo, m) {
   for (const f of S.fixos) if (f.tipo === tipo && f.desde <= m && (!best || f.desde > best.desde)) best = f;
   return best;
 }
+const despCobrar = m => soma(S.desp.filter(d => d.cobrar && d.conta === m), d => d.valor);
 const fixoEm = (tipo, m) => { const f = linhaFixoEm(tipo, m); return f ? mensalFixo(f) : 0; };
 const primeiroMes = () => (S.cfg && S.cfg.inicio ? mesDe(S.cfg.inicio) : DEF_INICIO);
 const mesDe = d => d.slice(0, 8) + '01';
@@ -252,21 +253,26 @@ function linhasMensal() {
   const fim = c.fim ? mesDe(c.fim) : null;
   let n = 12;
   if (fim && fim >= ini) { n = 1; while (addMes(ini, n) <= fim) n++; }
+  // As despesas do último mês só são pagas no mês seguinte: mostra mais esse mês
+  if (despCobrar(addMes(ini, n - 1)) > 0) n++;
+  // Último mês com renda: se o contrato acaba antes do dia em que começou (14 dez → 13 dez), a última renda é a do mês anterior
+  const ultimoContrato = fim && fim >= ini ? (c.inicio && Number(c.fim.slice(8, 10)) < Number(c.inicio.slice(8, 10)) ? addMes(fim, -1) : fim) : addMes(ini, 11);
   const out = [];
   let acum = 0;
   for (let k = 0; k < n; k++) {
     const m = addMes(ini, k), reg = S.meses.find(x => x.mes === m) || null;
-    const pct = reg ? Number(reg.pct) : 1, base = Number(c.renda_base) || 0, devida = r2(base * pct);
+    const pct = reg ? Number(reg.pct) : (m > ultimoContrato ? 0 : 1), base = Number(c.renda_base) || 0, devida = r2(base * pct);
+    const despRec = despCobrar(addMes(m, -1)), aReceber = r2(devida + despRec);
     const rec = reg && reg.valor_recebido != null ? Number(reg.valor_recebido) : null;
     const limite = m.slice(0, 8) + pad2(Math.min(c.dia_limite, ultimoDia(m)));
     // =IF(F="",IF(E=0,"Isento",IF(TODAY()>DATE(..,dia),"Em atraso","Por vencer")),IF(ABS(F-E)<0.005,"Certo","Errado"))
-    const estado = rec == null ? (devida === 0 ? 'isento' : hoje > limite ? 'atraso' : 'porvencer') : Math.abs(rec - devida) < 0.005 ? 'certo' : 'errado';
+    const estado = rec == null ? (aReceber === 0 ? 'isento' : hoje > limite ? 'atraso' : 'porvencer') : Math.abs(rec - aReceber) < 0.005 ? 'certo' : 'errado';
     const fixos = c.tipos_fixos.map(t => (m <= mA ? fixoEm(t, m) : 0));       // só meses até hoje
     const vars = c.categorias.map(cat => soma(S.desp.filter(d => d.conta === m && d.categoria === cat), d => d.valor));
     const total = r2(fixos.reduce((a, b) => a + b, 0) + vars.reduce((a, b) => a + b, 0));
     const res = r2((rec || 0) - total);
     acum = r2(acum + res);
-    out.push({ m, reg, pct, base, devida, rec, data: reg ? reg.data_recebimento : null, estado, dif: rec == null ? null : r2(rec - devida),
+    out.push({ m, reg, pct, base, devida, despRec, aReceber, rec, data: reg ? reg.data_recebimento : null, estado, dif: rec == null ? null : r2(rec - aReceber),
       fixos, vars, total, res, acum, notas: reg ? reg.notas : null });
   }
   return out;
@@ -323,6 +329,8 @@ function viewMensal() {
     { t: 'Renda base', v: x => fmtX(x.base) },
     { t: '% renda', v: x => fmtPct(x.pct), input: true },
     { t: 'Renda devida', v: x => fmtX(x.devida) },
+    { t: 'Despesas do mês anterior', v: x => fmtX(x.despRec) },
+    { t: 'Total a receber', v: x => fmtX(x.aReceber), cls: 'b' },
     { t: 'Valor recebido', v: x => (x.rec == null ? '' : fmtX(x.rec)), input: true },
     { t: 'Data', v: x => dataXL(x.data), input: true },
     { t: 'Pagamento', v: x => ESTADOS[x.estado], cls: 'centro b', c: x => 'e-' + x.estado },
@@ -335,7 +343,7 @@ function viewMensal() {
       { t: 'Resultado acumulado', v: x => fmtX(x.acum), c: x => cor(x.acum) + ' b' },
       { t: 'Notas', v: x => x.notas || '', input: true, cls: 'esq notas' }]);
   const nF = c.tipos_fixos.length, nV = c.categorias.length;
-  const rod = ['TOTAL', null, null, null, { v: fmtX(soma(L, x => x.devida)) }, { v: fmtX(T.rec) }, null, null, null]
+  const rod = ['TOTAL', null, null, null, { v: fmtX(soma(L, x => x.devida)) }, { v: fmtX(soma(L, x => x.despRec)) }, { v: fmtX(soma(L, x => x.aReceber)) }, { v: fmtX(T.rec) }, null, null, null]
     .concat(c.tipos_fixos.map((t, k) => ({ v: fmtX(soma(L, x => x.fixos[k])) })))
     .concat(c.categorias.map((t, k) => ({ v: fmtX(soma(L, x => x.vars[k])) })))
     .concat([{ v: fmtX(T.custos) }, { v: fmtX(T.res), c: cor(T.res) }, { v: fmtX(T.res), c: cor(T.res) }, null]);
@@ -349,7 +357,7 @@ function viewMensal() {
   } else {
     out.push(resumoMeses(L, cols));
     out.push(hint('Toca num mês para ver tudo ao pormenor. Custos fixos vêm do histórico da Config e só contam até ao mês atual; as despesas vêm da folha Despesas.'));
-    out.push(hint('As faturas de cada mês chegam no início do mês seguinte: o mês atual só fica completo quando as registares.', 'peq'));
+    out.push(regra());
   }
   out.push(alternar);
   out.push(h('h3', { class: 'xl-titulo sub', text: 'Totais do contrato' }), kpisEl());
@@ -368,7 +376,7 @@ function resumoMeses(L, cols) {
       h('td', { class: cor(x.res) + ' b', text: fmtX(x.res) }),
       h('td', { class: cor(x.acum), text: fmtX(x.acum) })));
     if (aberto) {
-      const itens = cols.slice(1).filter(cc => { const v = cc.v(x); return v !== '' && v !== '-' || ['Renda devida', 'Valor recebido', 'Pagamento', 'Total custos'].includes(cc.t); })
+      const itens = cols.slice(1).filter(cc => { const v = cc.v(x); return v !== '' && v !== '-' || ['Total a receber', 'Valor recebido', 'Pagamento', 'Total custos'].includes(cc.t); })
         .map(cc => { const extra = typeof cc.c === 'function' ? cc.c(x) : ''; const v = cc.v(x);
           return h('div', { class: 'det-item' + (cc.input ? ' in' : '') }, h('dt', { text: cc.t }), h('dd', { class: 'num ' + extra, text: v === '' ? '—' : v })); });
       linhas.push(h('tr', { class: 'rs-det', id: idDet }, h('td', { colspan: '4' },
@@ -399,7 +407,7 @@ function abrirMes(x) {
   const vDevida = h('span', { class: 'gval num strong' }), vEstado = h('span', { class: 'gval' }), vDif = h('span', { class: 'gval num' });
   const lerPct = () => { const n = parseNum(pct.value); return ok(n) ? n / 100 : null; };
   function calc() {
-    const p = lerPct(), dev = p == null ? null : r2(x.base * p), r = rec.value.trim() ? parseNum(rec.value) : null;
+    const p = lerPct(), dev = p == null ? null : r2(r2(x.base * p) + x.despRec), r = rec.value.trim() ? parseNum(rec.value) : null;
     vDevida.textContent = dev == null ? '—' : fmtX(dev);
     if (dev == null || (r != null && !ok(r))) { vEstado.textContent = '—'; vDif.textContent = ''; return; }
     const limite = x.m.slice(0, 8) + pad2(Math.min(c.dia_limite, ultimoDia(x.m)));
@@ -416,7 +424,8 @@ function abrirMes(x) {
   s = sheet(cap(mesMin(x.m)), [
     group(grow('% renda', pct), h('div', { class: 'pad' }, atalhos)),
     group(grow('Valor recebido (€)', rec), grow('Data', data), grow('Notas', notas)),
-    group(kv('Renda base', fmt(x.base)), grow('Renda devida', vDevida), grow('Pagamento', vEstado), grow('Diferença', vDif)),
+    group(kv('Renda base', fmt(x.base)), kv('Despesas de ' + nomeMesCurto(addMes(x.m, -1)), fmtX(x.despRec)), grow('Total a receber', vDevida), grow('Pagamento', vEstado), grow('Diferença', vDif)),
+    regra(),
     glabel('Custos de ' + nomeMesCurto(x.m), 'h3'),
     custos.length ? group.apply(null, custos) : hint(x.m > mesAtual() ? 'Os custos fixos entram quando o mês chegar.' : 'Sem custos neste mês.'),
     h('div', { style: 'height:16px' }),
@@ -441,24 +450,26 @@ function abrirMes(x) {
 const nomeMesCurto = m => new Intl.DateTimeFormat('pt-PT', { month: 'long' }).format(new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1));
 
 // ===================== Folha «Despesas» =====================
-const lembrete = () => hint('Lembrete: as faturas de um mês (água, luz, gás, internet) chegam no início do mês seguinte. A Data é o dia em que pagas; em «Conta no mês» fica o mês a que a fatura diz respeito (por defeito, o mês anterior).', 'peq');
+const regra = () => hint('Regra: a renda de cada mês é paga até ao dia 1 desse mês. As despesas de um mês (ex.: julho) são pagas por ela no mês seguinte (agosto), junto com a renda. Total a receber = renda do mês + despesas do mês anterior.', 'peq');
+const lembrete = () => hint('Regista cada despesa no mês a que diz respeito (a fatura da luz de julho vai para julho). Se ela a paga, entra no Total a receber do mês seguinte.', 'peq');
 function viewDespesas() {
   if (!S.cfg) return carregando();
   const out = [h('h2', { class: 'xl-titulo', text: 'Registo de despesas variáveis' }),
-    hint('Uma linha por despesa: Data · Categoria · Descrição · Valor. Prestação, condomínio, seguro e IMI estão na Config: não os repitas aqui.'),
+    hint('Uma linha por despesa: Mês · Categoria · Valor · se ela paga. Prestação, condomínio, seguro e IMI estão na Config: não os repitas aqui.'),
     lembrete()];
   if (!S.desp.length) {
     out.push(vazio('Ainda não registaste despesas variáveis (água, luz, reparações…).', 'Adicionar despesa', () => abrirDespesa(null)));
     return out;
   }
   const cols = [
-    { t: 'Data', v: x => dataXL(x.data), cls: 'esq b' },
-    { t: 'Conta no mês', v: x => mesXL(x.conta), cls: 'esq auto' },
+    { t: 'Mês', v: x => mesXL(x.conta), cls: 'esq b' },
     { t: 'Categoria', v: x => x.categoria, cls: 'esq' },
     { t: 'Descrição', v: x => x.descricao || '', cls: 'esq' },
     { t: 'Valor', v: x => fmt(x.valor) },
+    { t: 'Ela paga?', v: x => (x.cobrar ? 'Sim, em ' + mesXL(addMes(x.conta, 1)) : 'Não'), cls: 'esq' },
     { t: 'Notas', v: x => x.notas || '', cls: 'esq notas' }];
-  out.push(folha('Folha Despesas', cols, S.desp, ['TOTAL', null, null, null, { v: fmt(soma(S.desp, d => d.valor)) }, null], d => abrirDespesa(d), d => dataXL(d.data) + ', editar ' + (d.descricao || d.categoria)));
+  const ordenadas = S.desp.slice().sort((a, b) => (a.conta < b.conta ? -1 : a.conta > b.conta ? 1 : a.id - b.id));
+  out.push(folha('Folha Despesas', cols, ordenadas, ['TOTAL', null, null, { v: fmt(soma(S.desp, d => d.valor)) }, null, null], d => abrirDespesa(d), d => mesXL(d.conta) + ', editar ' + (d.descricao || d.categoria)));
   out.push(h('button', { type: 'button', class: 'btn ghost', text: 'Adicionar despesa', onclick: () => abrirDespesa(null) }));
   return out;
 }
@@ -467,41 +478,46 @@ function abrirDespesa(d) {
   const cats = c.categorias.slice();
   if (d && !cats.includes(d.categoria)) cats.push(d.categoria);
   const valor = h('input', { class: 'valorin', type: 'text', inputmode: 'decimal', placeholder: '0,00', 'aria-label': 'Valor', 'aria-required': 'true', value: d ? toInput(d.valor) : '' });
-  const data = h('input', { class: 'ginput', type: 'date', 'aria-label': 'Data', 'aria-required': 'true', value: d ? d.data : hojeISO() });
   const cat = h('select', { class: 'ginput', 'aria-label': 'Categoria', 'aria-required': 'true' }, h('option', { value: '', text: 'Escolher…' }),
     cats.map(k => h('option', { value: k, text: k, selected: d ? d.categoria === k : false })));
-  const desc = h('input', { class: 'ginput', type: 'text', maxlength: '120', autocapitalize: 'sentences', placeholder: 'Ex.: Fatura dezembro', 'aria-label': 'Descrição', value: d ? (d.descricao || '') : '' });
+  const desc = h('input', { class: 'ginput', type: 'text', maxlength: '120', autocapitalize: 'sentences', placeholder: 'Ex.: Fatura da luz', 'aria-label': 'Descrição', value: d ? (d.descricao || '') : '' });
   const notas = h('input', { class: 'ginput', type: 'text', maxlength: '120', placeholder: 'Opcional', 'aria-label': 'Notas', value: d ? (d.notas || '') : '' });
-  // Conta no mês: faturas (água, luz, gás, internet) chegam no mês seguinte → por defeito, mês anterior ao da data
-  const contaEl = h('select', { class: 'ginput', 'aria-label': 'Conta no mês' });
-  let mexido = !novo;
-  const fatura = () => c.categorias.indexOf(cat.value) > -1 && c.categorias.indexOf(cat.value) < 4;
-  function opcoesConta(escolha) {
-    if (!data.value) { contaEl.replaceChildren(); return; }
-    const md = mesDe(data.value), ant = addMes(md, -1);
-    const sel = escolha || (fatura() ? ant : md);
-    const ops = [[ant, mesXL(ant) + ' (mês anterior)'], [md, mesXL(md) + ' (mês da data)']];
-    if (escolha && escolha !== ant && escolha !== md) ops.unshift([escolha, mesXL(escolha)]);
-    contaEl.replaceChildren(...ops.map(([v, t]) => h('option', { value: v, text: t, selected: v === sel })));
+  // Mês da despesa: o mês a que diz respeito. Faturas (água, luz, gás, internet) chegam no mês seguinte → por defeito, o mês passado
+  const fatura = () => { const i = c.categorias.indexOf(cat.value); return i > -1 && i < 4; };
+  const mA = mesAtual(), meses = linhasMensal().map(x => x.m);
+  [addMes(mA, -1), mA].concat(d ? [d.conta] : []).forEach(m => { if (!meses.includes(m)) meses.push(m); });
+  meses.sort();
+  const mesEl = h('select', { class: 'ginput', 'aria-label': 'Mês da despesa' }, meses.map(m => h('option', { value: m, text: mesXL(m) })));
+  mesEl.value = d ? d.conta : addMes(mA, -1);
+  let paga = d ? !!d.cobrar : false, mexeuMes = !novo, mexeuPaga = !novo;
+  const chipsPaga = h('div', { class: 'chips', role: 'group', 'aria-label': 'Ela paga esta despesa?' });
+  const vPaga = h('p', { class: 'hint peq' });
+  function desenharPaga() {
+    chipsPaga.replaceChildren(...[['Sim, ela paga', true], ['Não, é minha', false]].map(([t, v]) =>
+      h('button', { type: 'button', class: 'chip' + (paga === v ? ' on' : ''), 'aria-pressed': paga === v ? 'true' : 'false', text: t, onclick: () => { paga = v; mexeuPaga = true; desenharPaga(); } })));
+    vPaga.textContent = paga ? 'Entra no Total a receber de ' + mesXL(addMes(mesEl.value, 1)) + ', junto com a renda.' : 'Fica a teu cargo: só conta como custo de ' + mesXL(mesEl.value) + '.';
   }
-  opcoesConta(d ? d.conta : null);
-  data.addEventListener('change', () => { mexido = false; opcoesConta(null); });
-  cat.addEventListener('change', () => { if (!mexido) opcoesConta(null); });
-  contaEl.addEventListener('change', () => { mexido = true; });
+  cat.addEventListener('change', () => {
+    if (!mexeuMes) mesEl.value = fatura() ? addMes(mA, -1) : mA;
+    if (!mexeuPaga) paga = fatura();
+    desenharPaga();
+  });
+  mesEl.addEventListener('change', () => { mexeuMes = true; desenharPaga(); });
+  desenharPaga();
   let s;
-  s = sheet(novo ? 'Nova despesa' : 'Editar despesa', [valor, h('div', { class: 'split', text: 'despesa variável do ' + c.imovel.replace(/\s*\(.*$/, '') }),
-    group(grow('Data', data), grow('Categoria', cat), grow('Conta no mês', contaEl), grow('Descrição', desc), grow('Notas', notas)),
+  s = sheet(novo ? 'Nova despesa' : 'Editar despesa', [valor, h('div', { class: 'split', text: 'despesa do ' + c.imovel.replace(/\s*\(.*$/, '') }),
+    group(grow('Categoria', cat), grow('Mês da despesa', mesEl), grow('Descrição', desc), grow('Notas', notas)),
+    glabel('Ela paga esta despesa?', 'h3'), h('div', { class: 'pad' }, chipsPaga), vPaga,
     lembrete(),
-    novo ? null : botaoApagar('Apagar despesa', 'Apagar esta despesa?', fmt(d.valor) + ' · ' + d.categoria + ' · ' + dataXL(d.data) + '.', async () => {
+    novo ? null : botaoApagar('Apagar despesa', 'Apagar esta despesa?', fmt(d.valor) + ' · ' + d.categoria + ' · ' + mesXL(d.conta) + '.', async () => {
       await q(sb.from('arr_despesas').delete().eq('id', d.id)); s.fechar(); await recarregar(); toast('Despesa apagada');
     }, () => s)], async () => {
     const v = validarValor(s, valor); if (v === null) return false;
-    if (!data.value) return s.erro('Indica a data.', data);
     if (!cat.value) return s.erro('Escolhe a categoria.', cat);
-    const conta = contaEl.value || mesDe(data.value);
-    const payload = { data: data.value, mes_ref: conta === mesDe(data.value) ? null : conta, categoria: cat.value, descricao: desc.value.trim() || null, valor: v, notas: notas.value.trim() || null };
+    const conta = mesEl.value;
+    const payload = { data: d ? d.data : hojeISO(), mes_ref: conta, cobrar: paga, categoria: cat.value, descricao: desc.value.trim() || null, valor: v, notas: notas.value.trim() || null };
     if (novo) await q(sb.from('arr_despesas').insert(payload)); else await q(sb.from('arr_despesas').update(payload).eq('id', d.id));
-    await recarregar(); toast((novo ? 'Despesa registada' : 'Despesa guardada') + ': conta em ' + mesXL(conta));
+    await recarregar(); toast('Despesa de ' + mesXL(conta) + (paga ? ': ela paga em ' + mesXL(addMes(conta, 1)) : ' guardada'));
   });
   if (novo) valor.focus();
 }

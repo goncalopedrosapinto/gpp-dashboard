@@ -283,7 +283,7 @@ function ferramentas(page, quem) {
   check(JSON.stringify(tabs) === '["Mensal","Despesas","Config"]', 'só três separadores, como no Excel: Mensal, Despesas, Config');
   check(!(await G.texto()).includes('Agenda') && !(await G.texto()).includes('Hoje'), 'nada do dashboard antigo');
   const cfg = (await bd('select * from arr_config where owner = $1', [USER.id]))[0];
-  check(cfg && cfg.renda_base === 700 && cfg.dia_limite === 8 && cfg.caucao_n === 2, 'Config criada com o que estava no Excel (700 €, dia 8, 2 rendas)');
+  check(cfg && cfg.renda_base === 700 && cfg.dia_limite === 1 && cfg.caucao_n === 2, 'Config criada: 700 €, renda paga até ao dia 1, 2 rendas');
   const seed = await bd("select to_char(mes,'YYYY-MM') m, pct from arr_meses order by mes");
   check(seed.length === 3 && seed[0].pct === 0 && seed[1].pct === 0.5 && seed[2].pct === 0.5, 'período inicial do Excel: dez 0%, jan e fev 50%');
   const rh = await page.$$eval('table.xl thead th', x => x.map(t => t.textContent));
@@ -293,7 +293,7 @@ function ferramentas(page, quem) {
   check(ordem.findIndex(c => /kpis/.test(c)) > ordem.findIndex(c => /xl-wrap/.test(c)), 'os totais (recebido, custos, «Estou a ganhar?») ficam no fim');
   await page.click('table.xl tbody tr.rs-linha .celbtn');
   await page.waitForSelector('tr.rs-det');
-  check(await page.$eval('tr.rs-linha .celbtn', b => b.getAttribute('aria-expanded')) === 'true' && /Renda devida/.test(await page.textContent('tr.rs-det')) && /Total custos/.test(await page.textContent('tr.rs-det')), 'tocar num mês expande o pormenor');
+  check(await page.$eval('tr.rs-linha .celbtn', b => b.getAttribute('aria-expanded')) === 'true' && /Total a receber/.test(await page.textContent('tr.rs-det')) && /Total custos/.test(await page.textContent('tr.rs-det')), 'tocar num mês expande o pormenor');
   await G.auditar('mensal resumo expandido');
   await G.shot('00b-mensal-resumo');
   await page.click('tr.rs-det button:has-text("Editar")'); await page.waitForSelector('dialog.sheet[open]');
@@ -302,7 +302,7 @@ function ferramentas(page, quem) {
   check(await page.$('tr.rs-det') === null, 'tocar outra vez fecha o pormenor');
   await page.click('button:has-text("Ver tabela completa")');
   const heads = await page.$$eval('table.xl thead th', x => x.map(t => t.textContent));
-  check(heads.length === 25 && heads[0] === 'Mês' && heads[7] === 'Pagamento' && heads[9] === 'Prestação crédito' && heads[19] === 'Mobiliário/Equipamento' && heads[21] === 'Total custos' && heads[24] === 'Notas', 'Mensal: as 25 colunas do Excel, pela mesma ordem');
+  check(heads.length === 27 && heads[0] === 'Mês' && heads[5] === 'Despesas do mês anterior' && heads[6] === 'Total a receber' && heads[9] === 'Pagamento' && heads[11] === 'Prestação crédito' && heads[21] === 'Mobiliário/Equipamento' && heads[23] === 'Total custos' && heads[26] === 'Notas', 'Mensal: 27 colunas do Excel, pela mesma ordem');
   await G.auditar('mensal vazio');
 
   // Para o teste não depender da data: contrato começa há 2 meses e sem o período inicial
@@ -325,7 +325,7 @@ function ferramentas(page, quem) {
   check((await G.semEsp()).includes('Cauçãodevida1400,00€'), 'caução devida = 700 × 2 = 1400 €');
   await page.fill('[aria-label="Dia limite de pagamento"]', '40');
   await page.press('[aria-label="Dia limite de pagamento"]', 'Tab');
-  check(await G.tem('O dia tem de ser entre 1 e 31') && (await bd('select dia_limite from arr_config'))[0].dia_limite === 8, 'dia 40 recusado; fica o 8');
+  check(await G.tem('O dia tem de ser entre 1 e 31') && (await bd('select dia_limite from arr_config'))[0].dia_limite === 1, 'dia 40 recusado; fica o 1');
   await page.fill('[aria-label="Dia limite de pagamento"]', '8'); await page.press('[aria-label="Dia limite de pagamento"]', 'Tab');
   check((await page.$$('table.xl >> nth=1 >> tbody tr')).length === 3 && await G.tem('por preencher'), 'histórico: prestação, condomínio e seguro por preencher');
   await G.auditar('config');
@@ -362,16 +362,16 @@ function ferramentas(page, quem) {
   check(await G.tem('Ainda não registaste despesas'), 'Despesas vazia: estado vazio com ação');
   await page.click('button:has-text("Adicionar despesa")'); await page.waitForSelector('dialog.sheet[open]');
   await page.fill('.sheet [aria-label="Valor"]', '42,30');
-  await page.fill('.sheet [aria-label="Data"]', M1.slice(0, 8) + '10');
   await page.click('.sheet .snav .link.b');
   check(await G.tem('Escolhe a categoria'), 'sem categoria: erro junto ao Guardar');
   await page.selectOption('.sheet [aria-label="Categoria"]', 'Luz');
-  check(await page.$eval('.sheet [aria-label="Conta no mês"]', e => e.value) === M0 && await G.tem('Lembrete: as faturas'), 'fatura da luz paga em ' + M1 + ': por defeito conta no mês anterior, com lembrete');
-  await page.selectOption('.sheet [aria-label="Conta no mês"]', M1);
+  check(await page.$eval('.sheet [aria-label="Mês da despesa"]', e => e.value) === M1 && await page.$eval('.sheet .chip[aria-pressed="true"]', e => e.textContent) === 'Sim, ela paga' && await G.tem('Entra no Total a receber de ' + mesXL(M2)), 'fatura da luz: por defeito do mês passado e paga por ela no mês seguinte');
+  await G.shot('02b-nova-despesa');
   await page.fill('.sheet [aria-label="Descrição"]', 'Fatura');
   await G.auditar('nova despesa');
   await G.guardar();
-  check(await celula('10/' + M1.slice(5, 7) + '/' + M1.slice(0, 4), 'Contanomês') === mesXL(M1).replace(/\s/g, '') && (await bd('select mes_ref from arr_despesas'))[0].mes_ref === null, 'Despesas: escolher «mês da data» conta nesse mês');
+  const bdd = (await bd("select to_char(mes_ref,'YYYY-MM-DD') r, cobrar from arr_despesas"))[0];
+  check(await celula(mesXL(M1), 'Elapaga?') === ('Sim, em ' + mesXL(M2)).replace(/\s/g, '') && bdd.r === M1 && bdd.cobrar === true, 'Despesas: luz de ' + M1 + ', ela paga em ' + M2);
   check((await G.semEsp()).includes('TOTAL42,30€'), 'Despesas: total 42,30 €');
   await G.auditar('despesas');
   await G.shot('02-despesas');
@@ -400,6 +400,7 @@ function ferramentas(page, quem) {
   check(await L(M0, 'Pagamento') === 'Certo' && await L(M0, 'Totalcustos') === '345,00€' && await L(M0, 'Resultadodomês') === '355,00€', M0 + ': 700 recebido, custos 300+30+15 = 345, resultado 355');
   check(await L(M1, 'Pagamento') === 'Errado' && await L(M1, 'Diferença') === '−50,00€' && await L(M1, 'Luz') === '42,30€' && await L(M1, 'Resultadodomês') === '262,70€', M1 + ': 650 de 700 → Errado −50; luz 42,30; resultado 262,70');
   check(await L(M2, '%renda') === '50%' && await L(M2, 'Rendadevida') === '350,00€' && await L(M2, 'Prestaçãocrédito') === '320,00€' && await L(M2, 'Resultadodomês') === '-15,00€', M2 + ': meia renda 350, prestação nova 320, resultado −15');
+  check(await L(M2, 'Despesasdomêsanterior') === '42,30€' && await L(M2, 'Totalareceber') === '392,30€' && await L(M2, 'Pagamento') === 'Errado' && await L(M2, 'Diferença') === '−42,30€', M2 + ': total a receber = 350 de renda + 42,30 da luz do mês anterior; 350 recebido → Errado −42,30');
   check(await L(M2, 'Resultadoacumulado') === '602,70€' && await L(mesMais(1), 'Totalcustos') === '-', 'acumulado 602,70 €; meses futuros sem custos fixos');
   const sem = await G.semEsp();
   check((await page.$$('table.xl tbody tr')).length === 6 && await L(mesMais(3), 'Pagamento') !== null && await L(mesMais(4), 'Pagamento') === null, 'meses só até ao fim do contrato: ' + mesXL(M0) + ' a ' + mesXL(mesMais(3)));
