@@ -49,7 +49,7 @@ function subDe(hdr) {
 }
 const ident = k => { if (!/^[a-z_][a-z0-9_]*$/.test(k)) throw new Error('identificador inválido ' + k); return '"' + k + '"'; };
 const ESCALARES = ['criar_casal', 'gerar_convite', 'aceitar_convite', 'definir_divisao', 'gerar_recorrentes', 'registar_apple_pay', 'registar_notificacao', 'criar_conta', 'ajustar_saldo', 'definir_principal', 'renovar_token_calendario', 'calendario_dados', 'capturar'];
-const COMPOSTAS = ['garantir_config', 'nova_tarefa', 'arr_garantir_config'];
+const COMPOSTAS = ['garantir_config', 'nova_tarefa', 'arr_garantir_config', 'inq_garantir_config'];
 const log = [];
 
 async function rest(method, p, search, headers, bodyText) {
@@ -270,8 +270,8 @@ function ferramentas(page, quem) {
   await G.pin('1379'); await page.waitForSelector('h1:has-text("Confirma o PIN")'); await G.pin('1379');
   await page.waitForSelector('h1:has-text("Início")');
   await page.waitForSelector('.modulo:has-text("T1 Esmoriz")');
-  check(await page.$('.tabbar') === null && (await page.$$('.modulo')).length === 1, 'abre no Início: um botão por módulo (só o T1 Esmoriz), sem separadores');
-  check(await page.waitForFunction(() => /Resultado/.test(document.querySelector('.modulo').textContent), null, { timeout: 5000 }).then(() => true, () => false), 'o botão do T1 mostra o resultado');
+  check(await page.$('.tabbar') === null && (await page.$$('.modulo')).length === 2 && await page.$('.modulo:has-text("Como inquilino")') !== null, 'abre no Início: um botão por módulo (T1 Esmoriz e Como inquilino), sem separadores');
+  check(await page.waitForFunction(() => /Resultado/.test(document.querySelector('.modulo').textContent) && /Por configurar/.test(document.querySelectorAll('.modulo')[1].textContent), null, { timeout: 5000 }).then(() => true, () => false), 'o botão do T1 mostra o resultado');
   const caixa = await page.$eval('.modulo', b => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), getComputedStyle(b).borderTopLeftRadius]; });
   check(caixa[0] >= 150 && Math.abs(caixa[0] - caixa[1]) <= 1 && caixa[2] === '32px', 'botão grande e quadrado de cantos redondos (' + caixa[0] + '×' + caixa[1] + ')');
   await G.auditar('início');
@@ -479,6 +479,80 @@ function ferramentas(page, quem) {
   await page.click('.voltar-inicio');
   await page.waitForSelector('h1:has-text("Início")');
   check(await page.$('.tabbar') === null && await page.$('.modulo') !== null, '«‹ Início» volta ao ecrã dos módulos');
+  await page.click('.modulo:has-text("T1 Esmoriz")'); await page.waitForSelector('table.xl');
+
+  // ===== Como inquilino =====
+  console.log('Como inquilino');
+  const t1Antes = JSON.stringify(await bd('select * from arr_meses order by mes'));
+  await page.click('.voltar-inicio'); await page.waitForSelector('h1:has-text("Início")');
+  await page.click('.modulo:has-text("Como inquilino")');
+  await page.waitForSelector('h1:has-text("Como inquilino")');
+  await page.waitForSelector('table.xl');
+  check(await G.tem('Por preencher na Config: renda, início do contrato, fim do contrato'), 'inquilino: aviso do que falta na Config');
+  check(JSON.stringify(await page.$$eval('table.xl thead th', x => x.map(t => t.textContent))) === '["Mês","Estado","Total a pagar","Em dívida"]', 'inquilino: resumo Mês · Estado · Total a pagar · Em dívida');
+  await G.auditar('inquilino vazio');
+  await folha('Config');
+  const cfgI = async (rot, v) => { await page.fill(`[aria-label="${rot}"]`, v); await page.press(`[aria-label="${rot}"]`, 'Tab'); await G.toastTem('Guardado'); await page.waitForTimeout(150); };
+  await cfgI('Senhorio', 'Sr. Silva');
+  await cfgI('Renda mensal', '600');
+  await cfgI('Início do contrato', M0);
+  await cfgI('Fim do contrato', mesMais(2).slice(0, 8) + '28');
+  const ci = (await bd('select senhorio, renda_base, dia_limite, inicio::text i from inq_config where owner = $1', [USER.id]))[0];
+  check(ci.senhorio === 'Sr. Silva' && ci.renda_base === 600 && ci.dia_limite === 1 && ci.i === M0, 'inquilino Config: senhorio, renda 600, dia 1, início guardados');
+  check((await G.semEsp()).includes('Cauçãodevida1200,00€'), 'inquilino: caução devida 600 × 2 = 1200 €');
+  await G.auditar('inquilino config');
+  await G.shot('06-inq-config');
+  await folha('Despesas');
+  const fatura = async (cat, valor, direto) => {
+    await page.click('.addbtn'); await page.waitForSelector('dialog.sheet[open]');
+    await page.fill('.sheet [aria-label="Valor"]', valor);
+    await page.selectOption('.sheet [aria-label="Categoria"]', cat);
+    if (direto) await page.click('.sheet .chip:text-is("Pago direto")');
+    await G.guardar();
+  };
+  await fatura('Luz', '40');
+  await page.click('.addbtn'); await page.waitForSelector('dialog.sheet[open]');
+  check(await page.$eval('.sheet [aria-label="Mês a que diz respeito"]', e => e.value) === M1 && await G.tem('Entra no Total a pagar de ' + mesXL(M2)), 'fatura: por defeito do mês passado, via senhorio, entra no mês seguinte');
+  await G.auditar('inquilino nova fatura');
+  await page.keyboard.press('Escape'); await G.fechado();
+  await fatura('Internet', '30', true);
+  const fi = await bd("select categoria, to_char(mes_ref,'YYYY-MM-DD') r, via_senhorio v from inq_despesas order by id");
+  check(fi.length === 2 && fi[0].r === M1 && fi[0].v === true && fi[1].v === false, 'inquilino: luz via senhorio e internet direta, de ' + M1);
+  check((await G.semEsp()).includes('TOTAL70,00€'), 'inquilino Despesas: total 70 €');
+  await G.shot('07-inq-despesas');
+  await folha('Mensal');
+  check(!(await G.tem('Por preencher na Config')), 'Config preenchida: aviso desaparece');
+  const linhaI = async m => page.evaluate(t => { const tr = [...document.querySelectorAll('table.xl tbody tr.rs-linha')].find(r => r.firstElementChild.textContent.includes(t)); return tr ? [...tr.children].slice(1).map(c => c.textContent.replace(/\s/g, '')) : null; }, mesXL(m));
+  check((await linhaI(M0))[0] === 'Ematraso' && (await page.$$('table.xl tbody tr.rs-linha')).length === 5, M0 + ': sem pagamento depois do dia 1 → Em atraso; 5 meses');
+  const abrirI = async m => { await page.click(`table.xl tbody tr.rs-linha .celbtn:has-text("${mesXL(m)}")`); await page.waitForSelector('tr.rs-det'); await page.click(`#idet-${m} button:has-text("Registar pagamento")`); await page.waitForSelector('dialog.sheet[open]'); };
+  await abrirI(M0);
+  await page.fill('.sheet [aria-label="Valor pago"]', '600');
+  await G.auditar('inquilino mês');
+  await G.guardar(); await G.toastTem('Pago');
+  await abrirI(M1);
+  await page.fill('.sheet [aria-label="Valor pago"]', '500');
+  await G.guardar(); await G.toastTem('Pago a menos');
+  await abrirI(M2);
+  await page.click('.sheet .chip:has-text("Paguei o total")');
+  check(await page.$eval('.sheet [aria-label="Valor pago"]', e => e.value) === '640,00', M2 + ': «Paguei o total» = 600 de renda + 40 da luz do mês anterior');
+  await G.guardar(); await G.toastTem('Pago');
+  const r0 = await linhaI(M0), r1 = await linhaI(M1), r2 = await linhaI(M2);
+  check(r0[0] === 'Pago' && r1[0] === 'Pagoamenos' && r1[2] === '100,00€' && r2[0] === 'Pago' && r2[1] === '640,00€' && r2[2] === '100,00€', 'Mensal: Pago · Pago a menos (100 em dívida) · Pago 640 ' + JSON.stringify([r0, r1, r2]));
+  const semI = await G.semEsp();
+  check(semI.includes('Devidoatéhoje1840,00€') && semI.includes('Totalpago1740,00€') && semI.includes('Emdívida100,00€') && semI.includes('Mesespagosamenos1'), 'totais: devido 1840, pago 1740, em dívida 100');
+  check(semI.includes('Totalderendas3000,00€') && semI.includes('Faturaspagasdiretamente30,00€') && semI.includes('Custototaldacasa3070,00€') && semI.includes('Customédiopormês614,00€'), 'custo da casa: 5 rendas 3000 + faturas 70 = 3070; média 614');
+  const ordI = await page.evaluate(() => [...document.querySelectorAll('main > *')].map(e => e.className));
+  check(ordI.findIndex(c => /kpis/.test(c)) > ordI.findIndex(c => /xl-wrap/.test(c)), 'inquilino: totais no fim');
+  await page.click(`table.xl tbody tr.rs-linha .celbtn:has-text("${mesXL(M2)}")`);
+  const larg = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth].concat([...document.querySelectorAll('.xl-wrap')].map(w => w.scrollWidth + '/' + w.clientWidth)));
+  check(larg[0] <= larg[1] + 1 && larg.slice(2).every(x => { const [a, b] = x.split('/').map(Number); return a <= b + 1; }), 'inquilino: sem deslizar para o lado (com um mês aberto) ' + JSON.stringify(larg));
+  await G.auditar('inquilino mensal');
+  await G.shot('08-inq-mensal');
+  await page.emulateMedia({ colorScheme: 'dark' }); await G.auditar('inquilino escuro'); await G.shot('09-inq-escuro'); await page.emulateMedia({ colorScheme: 'light' });
+  check(JSON.stringify(await bd('select * from arr_meses order by mes')) === t1Antes, 'o T1 fica igual');
+  await page.click('.voltar-inicio'); await page.waitForSelector('h1:has-text("Início")');
+  check(await page.waitForFunction(() => /Em dívida 100,00/.test(document.querySelectorAll('.modulo')[1].textContent.replace(/ /g, ' ')), null, { timeout: 5000 }).then(() => true, () => false), 'Início: o botão «Como inquilino» mostra o que está em dívida');
+  await G.shot('10-inicio-dois');
   await page.click('.modulo:has-text("T1 Esmoriz")'); await page.waitForSelector('table.xl');
 
   // ===== Sair =====
