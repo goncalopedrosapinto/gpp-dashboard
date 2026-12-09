@@ -729,4 +729,42 @@ do $$ begin
   raise notice 'trabalho, notas e compras: OK';
 end $$;
 
+\echo '--- T23: réplica do Excel (arr_*) ---'
+set role authenticated;
+set request.jwt.claim.sub = '55555555-5555-5555-5555-555555555555';
+do $$ declare c arr_config; begin
+  c := arr_garantir_config();
+  if c.renda_base <> 700 or c.dia_limite <> 8 or c.caucao_n <> 2 or cardinality(c.tipos_fixos) <> 5 or cardinality(c.categorias) <> 7 then raise exception 'T23 falhou: config inicial'; end if;
+  c := arr_garantir_config();   -- segunda vez não duplica
+  if (select count(*) from arr_config) <> 1 or (select count(*) from arr_fixos) <> 3 or (select count(*) from arr_meses) <> 3 then raise exception 'T23 falhou: duplicou'; end if;
+  if (select pct from arr_meses where mes = '2027-01-01') <> 0.5 or (select pct from arr_meses where mes = '2026-12-01') <> 0 then raise exception 'T23 falhou: periodo inicial'; end if;
+  update arr_fixos set valor = 300 where tipo = 'Prestação crédito';
+  insert into arr_fixos (desde, tipo, valor) values ('2027-01-01', 'Prestação crédito', 320);
+  begin insert into arr_fixos (desde, tipo, valor) values ('2027-01-01', 'Prestação crédito', 1); raise exception 'T23 falhou: dois valores no mesmo mes';
+  exception when unique_violation then null; end;
+  begin insert into arr_fixos (desde, tipo, valor) values ('2027-01-15', 'IMI', 1); raise exception 'T23 falhou: desde sem ser dia 1';
+  exception when check_violation then null; end;
+  insert into arr_despesas (data, categoria, descricao, valor) values ('2027-01-10', 'Luz', 'Fatura dezembro', 42.30);
+  if (select mes from arr_despesas) <> '2027-01-01' then raise exception 'T23 falhou: mes da despesa'; end if;
+  begin insert into arr_despesas (data, categoria, valor) values ('2027-01-10', 'Luz', 0); raise exception 'T23 falhou: valor 0';
+  exception when check_violation then null; end;
+  insert into arr_meses (mes, valor_recebido, data_recebimento) values ('2027-03-01', 700, '2027-03-05');
+  begin insert into arr_meses (mes) values ('2027-03-01'); raise exception 'T23 falhou: mes duplicado';
+  exception when unique_violation then null; end;
+end $$;
+set request.jwt.claim.sub = '66666666-6666-6666-6666-666666666666';
+do $$ begin
+  if exists (select 1 from arr_config) or exists (select 1 from arr_fixos) or exists (select 1 from arr_despesas) or exists (select 1 from arr_meses) then raise exception 'T23 falhou: Bia ve o Excel do Gonçalo'; end if;
+  perform arr_garantir_config();
+  if (select count(*) from arr_config) <> 1 then raise exception 'T23 falhou: config da Bia'; end if;
+  raise notice 'replica do Excel: OK';
+end $$;
+reset role;
+set role anon;
+do $$ begin
+  begin perform arr_garantir_config(); raise exception 'T23 falhou: anon chamou'; exception when insufficient_privilege then null; end;
+  begin perform 1 from arr_config; raise exception 'T23 falhou: anon leu'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
 \echo 'TODOS OS TESTES PASSARAM'
