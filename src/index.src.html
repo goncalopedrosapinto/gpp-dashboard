@@ -276,6 +276,13 @@ ol.steps li{margin:0 0 7px} ol.steps li:last-child{margin:0} ol.steps b{font-wei
 .prioridades{margin-top:10px}
 .prioridades .chip{display:inline-flex;align-items:center}
 
+/* Módulos simples (v6.1) */
+main.simples > *{max-width:640px;margin-left:auto;margin-right:auto}
+main.simples .glabel{margin-top:22px}
+.form-lista{margin-top:4px}
+.sheet-in .nota-titulo{font-size:22px;padding:4px 2px 8px;min-height:44px}
+.nota-txt{display:block;width:100%;min-height:40dvh;border:0;border-radius:16px;background:var(--card);color:var(--text);font-size:17px;line-height:1.45;padding:14px 16px;resize:vertical;box-shadow:var(--shadow-sm)}
+.nota-txt:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent)}
 /* Compras */
 .form-compra{display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:8px;margin-top:12px}
 
@@ -502,12 +509,15 @@ main > .xl-wrap,main > .kpis{max-width:none}
 @media (min-width:600px){.modulos{grid-template-columns:repeat(auto-fill,minmax(220px,240px))}}
 main > .modulos{max-width:none}
 .modulo{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:4px;width:100%;aspect-ratio:1/1;border:0;border-radius:32px;padding:20px;text-align:left;
-  background:var(--card);color:var(--text);box-shadow:var(--shadow);position:relative;overflow:hidden;font:inherit;transition:transform 100ms ease-out}
+  background:var(--card);color:var(--text);box-shadow:var(--shadow);position:relative;font:inherit;transition:transform 100ms ease-out}
 .modulo:active{transform:scale(0.97)}
-.mod-ico{position:absolute;top:18px;left:18px;width:64px;height:64px;border-radius:20px;display:grid;place-items:center;background:var(--c);color:#fff}
+.mod-ico{flex:none;margin:-2px 0 auto -2px;width:64px;height:64px;border-radius:20px;display:grid;place-items:center;background:var(--c);color:#fff}
 .mod-ico svg{width:34px;height:34px}
 .m-laranja{--c:#ea580c}
 .m-azul{--c:#2563eb}
+.m-roxo{--c:#7c3aed}
+.m-amarelo{--c:#ca8a04}
+.m-verde{--c:#16a34a}
 /* v6.0 · Como inquilino */
 .xl td.e-mais,.det dd.e-mais{background:#ffeb9c;color:#5c4400}
 .e-txt-mais{color:var(--warn-text)} .e-txt-porvencer{color:var(--muted)}
@@ -523,6 +533,15 @@ main > .modulos{max-width:none}
 .mod-nome{font-size:21px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
 .mod-sub{font-size:14px;color:var(--muted)}
 .mod-estado{margin-top:4px;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:650}
+/* iPhone: dois botões por linha; ícone e nome mais pequenos para o nome caber sem tapar o ícone */
+@media (max-width:599px){
+  .modulo{padding:16px;gap:2px}
+  .mod-ico{width:48px;height:48px;border-radius:15px}
+  .mod-ico svg{width:26px;height:26px}
+  .mod-nome{font-size:17px}
+  .mod-sub{font-size:13px}
+  .mod-estado{font-size:12px;padding:3px 9px}
+}
 .mod-estado.ok{background:rgb(44 122 58 / .12);color:#1d5e29}
 .mod-estado.mal{background:rgb(195 56 44 / .12);color:#9c2219}
 @media (prefers-color-scheme: dark){.mod-estado.ok{background:rgb(92 196 107 / .16);color:var(--pos)}.mod-estado.mal{background:rgb(255 107 95 / .16);color:var(--neg)}}

@@ -270,7 +270,7 @@ function ferramentas(page, quem) {
   await G.pin('1379'); await page.waitForSelector('h1:has-text("Confirma o PIN")'); await G.pin('1379');
   await page.waitForSelector('h1:has-text("Início")');
   await page.waitForSelector('.modulo:has-text("T1 Esmoriz")');
-  check(await page.$('.tabbar') === null && (await page.$$('.modulo')).length === 2 && await page.$('.modulo:has-text("Como inquilino")') !== null, 'abre no Início: um botão por módulo (T1 Esmoriz e Como inquilino), sem separadores');
+  check(await page.$('.tabbar') === null && (await page.$$('.modulo')).length === 5 && await page.$('.modulo:has-text("Como inquilino")') !== null && await page.$('.modulo:has-text("Débitos diretos")') !== null && await page.$('.modulo:has-text("Notas e ideias")') !== null && await page.$('.modulo:has-text("Lista de compras")') !== null, 'abre no Início: um botão por módulo (T1, Como inquilino, Débitos, Notas, Compras), sem separadores');
   check(await page.waitForFunction(() => /Resultado/.test(document.querySelector('.modulo').textContent) && /Por configurar/.test(document.querySelectorAll('.modulo')[1].textContent), null, { timeout: 5000 }).then(() => true, () => false), 'o botão do T1 mostra o resultado');
   const caixa = await page.$eval('.modulo', b => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), getComputedStyle(b).borderTopLeftRadius]; });
   check(caixa[0] >= 150 && Math.abs(caixa[0] - caixa[1]) <= 1 && caixa[2] === '32px', 'botão grande e quadrado de cantos redondos (' + caixa[0] + '×' + caixa[1] + ')');
@@ -553,6 +553,79 @@ function ferramentas(page, quem) {
   await page.click('.voltar-inicio'); await page.waitForSelector('h1:has-text("Início")');
   check(await page.waitForFunction(() => /Em dívida 100,00/.test(document.querySelectorAll('.modulo')[1].textContent.replace(/ /g, ' ')), null, { timeout: 5000 }).then(() => true, () => false), 'Início: o botão «Como inquilino» mostra o que está em dívida');
   await G.shot('10-inicio-dois');
+  await page.click('.modulo:has-text("T1 Esmoriz")'); await page.waitForSelector('table.xl');
+
+  // ===== Débitos diretos · Notas · Compras (v6.1) =====
+  console.log('Débitos, notas e compras');
+  const inicio = async () => { await page.click('.voltar-inicio'); await page.waitForSelector('h1:has-text("Início")'); };
+  const semLado = async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  await inicio();
+  check(/Nenhum registado/.test(await page.textContent('.modulo:has-text("Débitos diretos")')), 'Início: Débitos diretos sem nada');
+  await page.click('.modulo:has-text("Débitos diretos")'); await page.waitForSelector('h1:has-text("Débitos diretos")');
+  check(await page.$('.tabbar') === null && await G.tem('Ainda não registaste débitos'), 'Débitos: ecrã único, vazio com ação');
+  const debito = async (nome, valor, conta, per, dia, mes) => {
+    await page.click('.addbtn'); await page.waitForSelector('dialog.sheet[open]');
+    await page.fill('.sheet [aria-label="Valor"]', valor); await page.fill('.sheet [aria-label="Nome"]', nome);
+    await page.fill('.sheet [aria-label="Conta bancária"]', conta); await page.fill('.sheet [aria-label="Dia do débito"]', dia);
+    if (per) { await page.click(`.sheet .chip:has-text("${per}")`); if (mes) await page.selectOption('.sheet [aria-label="Mês do débito"]', mes); }
+    await G.guardar(); await G.toastTem(nome);
+  };
+  await page.click('.addbtn'); await page.waitForSelector('dialog.sheet[open]');
+  check(await page.$eval('.sheet [aria-label="Mês do débito"]', e => e.closest('.grow').hidden), 'débito mensal: sem campo de mês');
+  await G.auditar('novo débito');
+  await page.click('.sheet .snav .link:has-text("Cancelar")'); await G.fechado();
+  await debito('Spotify', '10,99', 'CGD', null, '5');
+  await debito('Claude', '18', 'Revolut', null, '12');
+  await debito('Domínio', '120', 'CGD', 'Anual', '3', '3');
+  const dd = await bd('select nome, valor, periodicidade, dia, mes, conta from deb_diretos order by id');
+  check(dd.length === 3 && dd[0].conta === 'CGD' && dd[2].periodicidade === 'Anual' && dd[2].mes === 3 && dd[1].dia === 12, 'débitos guardados com conta, dia e periodicidade');
+  const sd = await G.semEsp();
+  check(sd.includes('Pormês38,99€') && sd.includes('Porano467,88€') && sd.includes('SaideCGD20,99€/mês') && sd.includes('SaideRevolut18,00€/mês'), 'totais: 10,99 + 18 + 120/12 = 38,99 €/mês; por conta');
+  const ordD = await page.evaluate(() => [...document.querySelectorAll('main > *')].map(e => e.className));
+  check(ordD.findIndex(c => /kpis/.test(c)) > ordD.findIndex(c => /group/.test(c)), 'débitos: totais no fim');
+  check(await semLado(), 'débitos: sem deslizar para o lado');
+  await page.click('.lrow:has-text("Claude")'); await page.waitForSelector('dialog.sheet[open]');
+  await page.click('.sheet [aria-label="Ativo"]'); await G.guardar(); await G.toastTem('Claude');
+  check((await G.semEsp()).includes('Pormês20,99€') && await page.$('.lrow.pausado:has-text("Claude")') !== null, 'débito pausado sai dos totais');
+  await G.auditar('débitos'); await G.shot('11-debitos');
+  await page.emulateMedia({ colorScheme: 'dark' }); await G.auditar('débitos escuro'); await page.emulateMedia({ colorScheme: 'light' });
+  await inicio();
+  check(/20,99 € por mês/.test((await page.textContent('.modulo:has-text("Débitos diretos")')).replace(/[  ]/g, ' ')), 'Início: botão dos débitos mostra o total mensal');
+
+  await page.click('.modulo:has-text("Notas e ideias")'); await page.waitForSelector('h1:has-text("Notas e ideias")');
+  check(await G.tem('Ainda não tens notas'), 'Notas: vazio com ação');
+  await page.click('.addbtn'); await page.waitForSelector('dialog.sheet[open]');
+  await page.click('.sheet .snav .link.b'); await page.waitForTimeout(300);
+  check(await page.$('dialog.sheet[open] .ferr:not([hidden])') !== null, 'nota vazia não se guarda');
+  await page.fill('.sheet [aria-label="Título"]', 'App GPP');
+  await page.fill('.sheet [aria-label="Texto"]', 'Ideia: alertas dos débitos\nsegunda linha');
+  await G.auditar('nota');
+  await G.guardar(); await G.toastTem('Nota guardada');
+  check(await G.tem('Ideia: alertas dos débitos'), 'nota na lista com a primeira linha');
+  await page.click('.lrow:has-text("App GPP")'); await page.waitForSelector('dialog.sheet[open]');
+  await page.fill('.sheet [aria-label="Título"]', 'App GPP v2'); await G.guardar(); await G.toastTem('Nota guardada');
+  check((await bd('select titulo from notas'))[0].titulo === 'App GPP v2', 'nota editada');
+  await G.shot('12-notas'); check(await semLado(), 'notas: sem deslizar para o lado');
+  await inicio();
+
+  await page.click('.modulo:has-text("Lista de compras")'); await page.waitForSelector('h1:has-text("Lista de compras")');
+  for (const [n, qd] of [['Leite', '2'], ['Pão', ''], ['Café', '1 kg']]) {
+    await page.fill('#nova-compra', n); if (qd) await page.fill('form.form-lista [aria-label="Quantidade"]', qd);
+    await page.click('form.form-lista button[type=submit]'); await G.toastTem('Na lista · ' + n);
+  }
+  check((await bd('select count(*)::int n from compras where not comprado'))[0].n === 3 && await G.tem('Por comprar (3)'), 'compras: 3 artigos adicionados');
+  await page.click('[aria-label="Marcar como comprado: Pão"]'); await G.toastTem('Comprado');
+  check(await G.tem('Comprado (1)') && (await bd("select comprado from compras where nome = 'Pão'"))[0].comprado === true, 'compras: marcar como comprado');
+  await G.auditar('compras'); await G.shot('13-compras'); check(await semLado(), 'compras: sem deslizar para o lado');
+  await page.click('button:has-text("Limpar comprados")'); await page.waitForSelector('dialog.alert[open]');
+  await page.click('dialog.alert button.danger'); await G.toastTem('Lista limpa');
+  check((await bd('select count(*)::int n from compras'))[0].n === 2, 'compras: limpar comprados apaga só esses');
+  await page.click('.linkrow:has-text("Leite")'); await page.waitForSelector('dialog.sheet[open]');
+  await page.click('.sheet button.danger'); await page.waitForSelector('dialog.alert[open]'); await page.click('dialog.alert button.danger'); await G.toastTem('Artigo apagado');
+  check((await bd('select nome from compras')).map(r => r.nome).join() === 'Café', 'compras: apagar um artigo');
+  await inicio();
+  check(/1 artigo por comprar/.test(await page.textContent('.modulo:has-text("Lista de compras")')), 'Início: botão das compras mostra o que falta');
+  await G.shot('14-inicio-cinco');
   await page.click('.modulo:has-text("T1 Esmoriz")'); await page.waitForSelector('table.xl');
 
   // ===== Sair =====

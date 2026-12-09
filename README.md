@@ -79,3 +79,10 @@ Segundo módulo do Início: o inverso do T1, para a casa onde **eu** sou o inqui
 ## Segurança
 
 Este repositório é público. Nunca pôr aqui a chave `service_role` nem tokens: a chave publicável no `index.html` é pública por natureza e os dados estão protegidos por RLS no Supabase.
+
+## Débitos diretos, Notas e Lista de compras (v6.1)
+
+Três módulos simples no Início, cada um com um só ecrã (sem separadores). Na lista `MODULOS`, um módulo com `view` abre assim.
+- **Débitos diretos** (`deb_diretos`): nome, valor, periodicidade (mensal, trimestral, semestral, anual), dia, conta bancária de onde sai, observações e ativo/pausado. Totais no fim: por mês (os não mensais contam pela parte de cada mês), por ano e por conta.
+- **Notas e ideias** (`notas`, da v4.0): lista da mais recente para a mais antiga; tocar abre a nota.
+- **Lista de compras** (`compras`, da v4.0): adicionar, marcar como comprado, limpar comprados.
