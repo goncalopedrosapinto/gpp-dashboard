@@ -366,10 +366,12 @@ function ferramentas(page, quem) {
   await page.click('.sheet .snav .link.b');
   check(await G.tem('Escolhe a categoria'), 'sem categoria: erro junto ao Guardar');
   await page.selectOption('.sheet [aria-label="Categoria"]', 'Luz');
+  check(await page.$eval('.sheet [aria-label="Conta no mês"]', e => e.value) === M0 && await G.tem('Lembrete: as faturas'), 'fatura da luz paga em ' + M1 + ': por defeito conta no mês anterior, com lembrete');
+  await page.selectOption('.sheet [aria-label="Conta no mês"]', M1);
   await page.fill('.sheet [aria-label="Descrição"]', 'Fatura');
   await G.auditar('nova despesa');
   await G.guardar();
-  check(await celula('10/' + M1.slice(5, 7) + '/' + M1.slice(0, 4), 'Mês (auto)') === mesXL(M1).replace(/\s/g, ''), 'Despesas: mês automático a partir da data');
+  check(await celula('10/' + M1.slice(5, 7) + '/' + M1.slice(0, 4), 'Contanomês') === mesXL(M1).replace(/\s/g, '') && (await bd('select mes_ref from arr_despesas'))[0].mes_ref === null, 'Despesas: escolher «mês da data» conta nesse mês');
   check((await G.semEsp()).includes('TOTAL42,30€'), 'Despesas: total 42,30 €');
   await G.auditar('despesas');
   await G.shot('02-despesas');

@@ -38,7 +38,7 @@ A app abre no **Início**: um botão grande, quadrado de cantos redondos, por m�
 - Histórico de custos fixos: cada linha vale a partir de um mês («Em vigor desde») até haver uma mais recente do mesmo custo. Anual ÷ 12. Um custo só pode ter uma linha por mês.
 - Categorias de despesas variáveis (7, com nome editável; mudar o nome muda as despesas).
 
-**Despesas** (`arr_despesas`): Data · Mês (auto) · Categoria · Descrição · Valor · Notas. Contam no mês da data.
+**Despesas** (`arr_despesas`): Data · Conta no mês · Categoria · Descrição · Valor · Notas. «Conta no mês» (`mes_ref`, v5.3) é o mês a que a despesa diz respeito; por defeito, nas 4 primeiras categorias (faturas) é o mês anterior ao da data, nas outras o mês da data. Vazio = mês da data.
 
 **Mensal** (`arr_meses` guarda só o que se escreve: % renda, valor recebido, data, notas)
 - Meses do mês de início ao mês do fim do contrato (sem início: dez 2026; sem fim: 12 meses).

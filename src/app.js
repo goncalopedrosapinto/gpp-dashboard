@@ -229,7 +229,7 @@ async function carregarTudo() {
     ]);
     if (seq !== S.seq) return;
     S.cfg = Array.isArray(cfg) ? cfg[0] : cfg;
-    S.fixos = res[0] || []; S.desp = res[1] || []; S.meses = res[2] || [];
+    S.fixos = res[0] || []; S.desp = (res[1] || []).map(d => Object.assign(d, { conta: d.mes_ref || d.mes })); S.meses = res[2] || [];
   } catch (e) { if (seq === S.seq) erro(e); }
   finally { if (seq === S.seq) S.loading = false; }
 }
@@ -262,7 +262,7 @@ function linhasMensal() {
     // =IF(F="",IF(E=0,"Isento",IF(TODAY()>DATE(..,dia),"Em atraso","Por vencer")),IF(ABS(F-E)<0.005,"Certo","Errado"))
     const estado = rec == null ? (devida === 0 ? 'isento' : hoje > limite ? 'atraso' : 'porvencer') : Math.abs(rec - devida) < 0.005 ? 'certo' : 'errado';
     const fixos = c.tipos_fixos.map(t => (m <= mA ? fixoEm(t, m) : 0));       // só meses até hoje
-    const vars = c.categorias.map(cat => soma(S.desp.filter(d => d.mes === m && d.categoria === cat), d => d.valor));
+    const vars = c.categorias.map(cat => soma(S.desp.filter(d => d.conta === m && d.categoria === cat), d => d.valor));
     const total = r2(fixos.reduce((a, b) => a + b, 0) + vars.reduce((a, b) => a + b, 0));
     const res = r2((rec || 0) - total);
     acum = r2(acum + res);
@@ -349,6 +349,7 @@ function viewMensal() {
   } else {
     out.push(resumoMeses(L, cols));
     out.push(hint('Toca num mês para ver tudo ao pormenor. Custos fixos vêm do histórico da Config e só contam até ao mês atual; as despesas vêm da folha Despesas.'));
+    out.push(hint('As faturas de cada mês chegam no início do mês seguinte: o mês atual só fica completo quando as registares.', 'peq'));
   }
   out.push(alternar);
   out.push(h('h3', { class: 'xl-titulo sub', text: 'Totais do contrato' }), kpisEl());
@@ -440,17 +441,19 @@ function abrirMes(x) {
 const nomeMesCurto = m => new Intl.DateTimeFormat('pt-PT', { month: 'long' }).format(new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1));
 
 // ===================== Folha «Despesas» =====================
+const lembrete = () => hint('Lembrete: as faturas de um mês (água, luz, gás, internet) chegam no início do mês seguinte. A Data é o dia em que pagas; em «Conta no mês» fica o mês a que a fatura diz respeito (por defeito, o mês anterior).', 'peq');
 function viewDespesas() {
   if (!S.cfg) return carregando();
   const out = [h('h2', { class: 'xl-titulo', text: 'Registo de despesas variáveis' }),
-    hint('Uma linha por despesa: Data · Categoria · Descrição · Valor. Ex.: 05/01/2027 · Luz · Fatura dezembro · 42,30. Conta no mês da Data. Prestação, condomínio, seguro e IMI estão na Config: não os repitas aqui.')];
+    hint('Uma linha por despesa: Data · Categoria · Descrição · Valor. Prestação, condomínio, seguro e IMI estão na Config: não os repitas aqui.'),
+    lembrete()];
   if (!S.desp.length) {
     out.push(vazio('Ainda não registaste despesas variáveis (água, luz, reparações…).', 'Adicionar despesa', () => abrirDespesa(null)));
     return out;
   }
   const cols = [
     { t: 'Data', v: x => dataXL(x.data), cls: 'esq b' },
-    { t: 'Mês (auto)', v: x => mesXL(x.mes), cls: 'esq auto' },
+    { t: 'Conta no mês', v: x => mesXL(x.conta), cls: 'esq auto' },
     { t: 'Categoria', v: x => x.categoria, cls: 'esq' },
     { t: 'Descrição', v: x => x.descricao || '', cls: 'esq' },
     { t: 'Valor', v: x => fmt(x.valor) },
@@ -469,18 +472,36 @@ function abrirDespesa(d) {
     cats.map(k => h('option', { value: k, text: k, selected: d ? d.categoria === k : false })));
   const desc = h('input', { class: 'ginput', type: 'text', maxlength: '120', autocapitalize: 'sentences', placeholder: 'Ex.: Fatura dezembro', 'aria-label': 'Descrição', value: d ? (d.descricao || '') : '' });
   const notas = h('input', { class: 'ginput', type: 'text', maxlength: '120', placeholder: 'Opcional', 'aria-label': 'Notas', value: d ? (d.notas || '') : '' });
+  // Conta no mês: faturas (água, luz, gás, internet) chegam no mês seguinte → por defeito, mês anterior ao da data
+  const contaEl = h('select', { class: 'ginput', 'aria-label': 'Conta no mês' });
+  let mexido = !novo;
+  const fatura = () => c.categorias.indexOf(cat.value) > -1 && c.categorias.indexOf(cat.value) < 4;
+  function opcoesConta(escolha) {
+    if (!data.value) { contaEl.replaceChildren(); return; }
+    const md = mesDe(data.value), ant = addMes(md, -1);
+    const sel = escolha || (fatura() ? ant : md);
+    const ops = [[ant, mesXL(ant) + ' (mês anterior)'], [md, mesXL(md) + ' (mês da data)']];
+    if (escolha && escolha !== ant && escolha !== md) ops.unshift([escolha, mesXL(escolha)]);
+    contaEl.replaceChildren(...ops.map(([v, t]) => h('option', { value: v, text: t, selected: v === sel })));
+  }
+  opcoesConta(d ? d.conta : null);
+  data.addEventListener('change', () => { mexido = false; opcoesConta(null); });
+  cat.addEventListener('change', () => { if (!mexido) opcoesConta(null); });
+  contaEl.addEventListener('change', () => { mexido = true; });
   let s;
   s = sheet(novo ? 'Nova despesa' : 'Editar despesa', [valor, h('div', { class: 'split', text: 'despesa variável do ' + c.imovel.replace(/\s*\(.*$/, '') }),
-    group(grow('Data', data), grow('Categoria', cat), grow('Descrição', desc), grow('Notas', notas)),
+    group(grow('Data', data), grow('Categoria', cat), grow('Conta no mês', contaEl), grow('Descrição', desc), grow('Notas', notas)),
+    lembrete(),
     novo ? null : botaoApagar('Apagar despesa', 'Apagar esta despesa?', fmt(d.valor) + ' · ' + d.categoria + ' · ' + dataXL(d.data) + '.', async () => {
       await q(sb.from('arr_despesas').delete().eq('id', d.id)); s.fechar(); await recarregar(); toast('Despesa apagada');
     }, () => s)], async () => {
     const v = validarValor(s, valor); if (v === null) return false;
     if (!data.value) return s.erro('Indica a data.', data);
     if (!cat.value) return s.erro('Escolhe a categoria.', cat);
-    const payload = { data: data.value, categoria: cat.value, descricao: desc.value.trim() || null, valor: v, notas: notas.value.trim() || null };
+    const conta = contaEl.value || mesDe(data.value);
+    const payload = { data: data.value, mes_ref: conta === mesDe(data.value) ? null : conta, categoria: cat.value, descricao: desc.value.trim() || null, valor: v, notas: notas.value.trim() || null };
     if (novo) await q(sb.from('arr_despesas').insert(payload)); else await q(sb.from('arr_despesas').update(payload).eq('id', d.id));
-    await recarregar(); toast(novo ? 'Despesa registada em ' + mesXL(mesDe(data.value)) : 'Despesa guardada');
+    await recarregar(); toast((novo ? 'Despesa registada' : 'Despesa guardada') + ': conta em ' + mesXL(conta));
   });
   if (novo) valor.focus();
 }
