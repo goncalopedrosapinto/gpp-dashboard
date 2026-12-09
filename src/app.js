@@ -16,7 +16,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 
 const S = {
   user: null, modulo: null, tab: 'mensal', loading: false, seq: 0,
-  cfg: null, fixos: [], desp: [], meses: [], abertos: new Set(), tabelaCompleta: false,
+  cfg: null, base: null, contratos: [], contratoId: null, fixos: [], desp: [], meses: [], abertos: new Set(), tabelaCompleta: false,
   bloqueado: false, saiuEm: 0, avisoLogin: null
 };
 
@@ -226,15 +226,26 @@ async function carregarTudo() {
     const res = await Promise.all([
       q(sb.from('arr_fixos').select('*').order('desde').order('id')),
       q(sb.from('arr_despesas').select('*').order('data').order('id')),
-      q(sb.from('arr_meses').select('*').order('mes'))
+      q(sb.from('arr_meses').select('*').order('mes')),
+      q(sb.from('arr_contratos').select('*').order('inicio', { nullsFirst: true }).order('id'))
     ]);
     if (seq !== S.seq) return;
-    S.cfg = Array.isArray(cfg) ? cfg[0] : cfg;
+    S.base = Array.isArray(cfg) ? cfg[0] : cfg;
+    S.contratos = res[3] || [];
+    if (!S.contratos.some(k => k.id === S.contratoId)) S.contratoId = S.contratos.length ? S.contratos[S.contratos.length - 1].id : null;
+    aplicarContrato();
     S.fixos = res[0] || []; S.desp = (res[1] || []).map(d => Object.assign(d, { conta: d.mes_ref || d.mes })); S.meses = res[2] || [];
     try { await carregarInq(); } catch (e) { if (seq === S.seq) erro(e); }
   } catch (e) { if (seq === S.seq) erro(e); }
   finally { if (seq === S.seq) S.loading = false; }
 }
+// Campos que são de cada contrato (inquilino); o resto é do imóvel
+const CAMPOS_CONTRATO = ['inquilina', 'renda_base', 'dia_limite', 'inicio', 'fim', 'caucao_n', 'caucao_recebida', 'caucao_data'];
+const contratoDe = id => S.contratos.find(k => k.id === id) || null;
+const juntar = k => { const o = Object.assign({}, S.base); CAMPOS_CONTRATO.forEach(f => { o[f] = k ? k[f] : null; }); o.contrato_id = k ? k.id : null; return o; };
+function aplicarContrato() { S.cfg = S.base ? juntar(contratoDe(S.contratoId)) : null; }
+const contratoAtual = () => S.contratos[S.contratos.length - 1] || null;
+const nomeContrato = k => (k.inquilina || 'Sem nome') + (k.inicio ? ' · desde ' + mesXL(mesDe(k.inicio)) : '');
 async function recarregar() { await carregarTudo(); render(); }
 
 // ===================== Fórmulas (iguais às do Excel) =====================
@@ -249,8 +260,10 @@ const despCobrar = m => soma(S.desp.filter(d => d.cobrar && d.conta === m), d =>
 const fixoEm = (tipo, m) => { const f = linhaFixoEm(tipo, m); return f ? mensalFixo(f) : 0; };
 const primeiroMes = () => (S.cfg && S.cfg.inicio ? mesDe(S.cfg.inicio) : DEF_INICIO);
 const mesDe = d => d.slice(0, 8) + '01';
-function linhasMensal() {
-  const c = S.cfg, ini = primeiroMes(), mA = mesAtual(), hoje = hojeISO();
+function linhasMensal(cc) {
+  const c = cc || S.cfg, ini = c.inicio ? mesDe(c.inicio) : DEF_INICIO, mA = mesAtual(), hoje = hojeISO();
+  // Contrato seguinte (outro inquilino): os custos dos meses depois da última renda passam a ser dele
+  const seguinte = S.contratos.find(k => k.id !== c.contrato_id && k.inicio && c.inicio && k.inicio > c.inicio);
   // Meses = do mês de início ao mês do fim do contrato (sem fim: 12 meses)
   const fim = c.fim ? mesDe(c.fim) : null;
   let n = 12;
@@ -262,15 +275,16 @@ function linhasMensal() {
   const out = [];
   let acum = 0;
   for (let k = 0; k < n; k++) {
-    const m = addMes(ini, k), reg = S.meses.find(x => x.mes === m) || null;
+    const m = addMes(ini, k), reg = S.meses.find(x => x.mes === m && x.contrato_id === c.contrato_id) || null;
     const pct = reg ? Number(reg.pct) : (m > ultimoContrato ? 0 : 1), base = Number(c.renda_base) || 0, devida = r2(base * pct);
-    const despRec = despCobrar(addMes(m, -1)), aReceber = r2(devida + despRec);
+    const despRec = k === 0 ? 0 : despCobrar(addMes(m, -1)), aReceber = r2(devida + despRec);   // 1.º mês: as despesas anteriores não são dela
+    const temCustos = m <= mA && !(seguinte && m > ultimoContrato);
     const rec = reg && reg.valor_recebido != null ? Number(reg.valor_recebido) : null;
     const limite = m.slice(0, 8) + pad2(Math.min(c.dia_limite, ultimoDia(m)));
     // =IF(F="",IF(E=0,"Isento",IF(TODAY()>DATE(..,dia),"Em atraso","Por vencer")),IF(ABS(F-E)<0.005,"Certo","Errado"))
     const estado = rec == null ? (aReceber === 0 ? 'isento' : hoje > limite ? 'atraso' : 'porvencer') : Math.abs(rec - aReceber) < 0.005 ? 'certo' : 'errado';
-    const fixos = c.tipos_fixos.map(t => (m <= mA ? fixoEm(t, m) : 0));       // só meses até hoje
-    const vars = c.categorias.map(cat => soma(S.desp.filter(d => d.conta === m && d.categoria === cat), d => d.valor));
+    const fixos = c.tipos_fixos.map(t => (temCustos ? fixoEm(t, m) : 0));       // só meses até hoje
+    const vars = c.categorias.map(cat => (seguinte && m > ultimoContrato ? 0 : soma(S.desp.filter(d => d.conta === m && d.categoria === cat), d => d.valor)));
     const total = r2(fixos.reduce((a, b) => a + b, 0) + vars.reduce((a, b) => a + b, 0));
     const res = r2((rec || 0) - total);
     acum = r2(acum + res);
@@ -315,7 +329,7 @@ function viewMensal() {
   if (!S.cfg) return carregando();
   const c = S.cfg, L = linhasMensal(), T = totaisMensal(L), mA = mesAtual();
   L.forEach(x => { x._cls = x.m === mA ? 'atual' : null; });
-  const out = [h('h2', { class: 'xl-titulo', text: 'Rentabilidade do ' + c.imovel.replace(/\s*\(.*$/, '') + ' — mês a mês' }),
+  const out = [escolherInquilino(), h('h2', { class: 'xl-titulo', text: 'Rentabilidade do ' + c.imovel.replace(/\s*\(.*$/, '') + ' — mês a mês' }),
     hint(mesXL(L[0].m) + ' a ' + mesXL(L[L.length - 1].m) + (c.fim ? ', até ao fim do contrato.' : '. Sem data de fim na Config, mostro 12 meses.'))];
   const kpisEl = () => h('div', { class: 'kpis largo' },
     kpi('Total recebido', fmt(T.rec)),
@@ -362,7 +376,8 @@ function viewMensal() {
     out.push(regra());
   }
   out.push(alternar);
-  out.push(h('h3', { class: 'xl-titulo sub', text: 'Totais do contrato' }), kpisEl());
+  out.push(h('h3', { class: 'xl-titulo sub', text: 'Totais do contrato' + (c.inquilina ? ' — ' + c.inquilina : '') }), kpisEl());
+  out.push(h('h3', { class: 'xl-titulo sub', text: 'Resumo por inquilino' }), resumoInquilinos());
   return out;
 }
 // Resumo: uma linha por mês (Mês · Pagamento · Resultado · Acumulado); toca para expandir com todas as colunas
@@ -392,6 +407,30 @@ function resumoMeses(L, cols) {
       h('thead', null, h('tr', null, ['Mês', 'Pagamento', 'Resultado', 'Acumulado'].map(t => h('th', { scope: 'col', text: t })))),
       h('tbody', null, linhas),
       h('tfoot', null, h('tr', null, h('th', { scope: 'row', text: 'TOTAL' }), h('td', null), h('td', { class: cor(T.res), text: fmtX(T.res) }), h('td', { class: cor(T.res), text: fmtX(T.res) })))));
+}
+// Escolher o inquilino (só aparece quando há mais do que um)
+function escolherInquilino() {
+  if (S.contratos.length < 2) return null;
+  const sel = h('select', { class: 'ginput', 'aria-label': 'Inquilino' }, S.contratos.map(k =>
+    h('option', { value: String(k.id), text: nomeContrato(k) + (k === contratoAtual() ? ' (atual)' : ''), selected: k.id === S.contratoId })));
+  sel.addEventListener('change', () => { S.contratoId = Number(sel.value); S.abertos.clear(); aplicarContrato(); render(); });
+  return group(grow('Inquilino', sel));
+}
+function resumoInquilinos() {
+  const linhas = S.contratos.map(k => {
+    const L = linhasMensal(juntar(k)), T = totaisMensal(L);
+    return { k, per: (k.inicio ? mesXL(mesDe(k.inicio)) : '?') + ' – ' + (k.fim ? mesXL(mesDe(k.fim)) : '…'), T, falhas: L.filter(x => x.estado === 'atraso' || x.estado === 'errado').length };
+  });
+  const tot = { rec: soma(linhas, x => x.T.rec), custos: soma(linhas, x => x.T.custos), res: soma(linhas, x => x.T.res) };
+  return folha('Resumo por inquilino', [
+    { t: 'Inquilino', v: x => (x.k.inquilina || 'Sem nome') + (x.k === contratoAtual() ? ' (atual)' : ''), cls: 'esq b' },
+    { t: 'Período', v: x => x.per, cls: 'esq' },
+    { t: 'Recebido', v: x => fmtX(x.T.rec) },
+    { t: 'Custos', v: x => fmtX(x.T.custos) },
+    { t: 'Resultado', v: x => fmtX(x.T.res), c: x => cor(x.T.res) + ' b' },
+    { t: 'Meses em atraso ou errados', v: x => String(x.falhas), cls: 'centro' }
+  ], linhas, ['TOTAL', null, { v: fmtX(tot.rec) }, { v: fmtX(tot.custos) }, { v: fmtX(tot.res), c: cor(tot.res) }, null],
+  x => { S.contratoId = x.k.id; S.abertos.clear(); aplicarContrato(); window.scrollTo(0, 0); render(); }, x => 'Ver a Mensal de ' + (x.k.inquilina || 'sem nome'));
 }
 function kpi(rotulo, valor, cls) {
   return h('div', { class: 'kpi' }, h('div', { class: 'k', text: rotulo }), h('div', { class: 'kv num' + (cls ? ' ' + cls : ''), text: valor }));
@@ -441,9 +480,9 @@ function abrirMes(x) {
     const n = notas.value.trim() || null;
     const payload = { pct: p, valor_recebido: r, data_recebimento: d, notas: n };
     if (x.reg) {
-      if (p === 1 && r == null && !d && !n) await q(sb.from('arr_meses').delete().eq('mes', x.m).eq('owner', S.user.id));
-      else await q(sb.from('arr_meses').update(payload).eq('mes', x.m).eq('owner', S.user.id));
-    } else if (!(p === 1 && r == null && !d && !n)) await q(sb.from('arr_meses').insert(Object.assign({ mes: x.m }, payload)));
+      if (p === 1 && r == null && !d && !n) await q(sb.from('arr_meses').delete().eq('mes', x.m).eq('contrato_id', c.contrato_id));
+      else await q(sb.from('arr_meses').update(payload).eq('mes', x.m).eq('contrato_id', c.contrato_id));
+    } else if (!(p === 1 && r == null && !d && !n)) await q(sb.from('arr_meses').insert(Object.assign({ mes: x.m, contrato_id: c.contrato_id }, payload)));
     await recarregar();
     const y = linhasMensal().find(z => z.m === x.m);
     toast(cap(nomeMesCurto(x.m)) + ': ' + (y ? ESTADOS[y.estado] + (y.dif != null && Math.abs(y.dif) >= 0.005 ? ' (' + fmtDif(y.dif) + ')' : '') : 'guardado'));
@@ -532,7 +571,13 @@ function validarValor(s, campo) {
 // ===================== Folha «Config» =====================
 async function guardarCfg(campo, valor, el) {
   try {
-    await q(sb.from('arr_config').update({ [campo]: valor, atualizado_em: new Date().toISOString() }).eq('owner', S.user.id));
+    if (CAMPOS_CONTRATO.includes(campo)) {
+      await q(sb.from('arr_contratos').update({ [campo]: valor }).eq('id', S.cfg.contrato_id));
+      contratoDe(S.cfg.contrato_id)[campo] = valor;
+    } else {
+      await q(sb.from('arr_config').update({ [campo]: valor, atualizado_em: new Date().toISOString() }).eq('owner', S.user.id));
+      S.base[campo] = valor;
+    }
     S.cfg[campo] = valor;
     if (el) el.removeAttribute('aria-invalid');
     toast('Guardado');
@@ -567,8 +612,10 @@ function viewConfig() {
   atualizarCaucao();
   const out = [h('h2', { class: 'xl-titulo', text: 'Configuração do arrendamento' }),
     hint('Amarelo = preencher ou editar. Guarda sozinho ao sair do campo. O resto é calculado.'),
+    group(campoCfg('Imóvel', 'imovel', 'txt')),
+    glabel(S.contratos.length > 1 ? 'Contrato' : 'Contrato atual'),
+    escolherInquilino(),
     group(
-      campoCfg('Imóvel', 'imovel', 'txt'),
       campoCfg('Nome da inquilina', 'inquilina', 'txt'),
       campoCfg('Renda mensal base', 'renda_base', 'eur', atualizarCaucao),
       campoCfg('Dia limite de pagamento', 'dia_limite', 'num'),
@@ -578,7 +625,9 @@ function viewConfig() {
       grow('Caução devida', caucao),
       campoCfg('Caução recebida', 'caucao_recebida', 'eur'),
       campoCfg('Data de receção da caução', 'caucao_data', 'date')),
-    hint('A caução não conta como receita: é dinheiro dela que devolves no fim. A folha Mensal vai do mês de início ao mês do fim do contrato (sem início: dez 2026; sem fim: 12 meses).')];
+    hint('A caução não conta como receita: é dinheiro dela que devolves no fim. A folha Mensal vai do mês de início ao mês do fim do contrato (sem início: dez 2026; sem fim: 12 meses).'),
+    h('button', { type: 'button', class: 'btn ghost', text: 'Novo inquilino', onclick: abrirNovoInquilino }),
+    hint('Quando entra outro inquilino: o contrato anterior fica guardado com tudo o que lá está, e o novo começa vazio. Os custos fixos, as despesas e as categorias são do imóvel e continuam.', 'peq')];
 
   // Custos fixos em vigor hoje
   const hojeV = c.tipos_fixos.map(t => fixoEm(t, hoje));
@@ -614,6 +663,40 @@ function viewConfig() {
     hint('GPP · ' + VERSAO, 'center'));
   return out;
 }
+function abrirNovoInquilino() {
+  const ant = contratoAtual();
+  const nome = h('input', { class: 'ginput', type: 'text', maxlength: '80', autocapitalize: 'words', 'aria-label': 'Nome do inquilino', 'aria-required': 'true' });
+  const renda = campoValor(ant ? ant.renda_base : 700, 'Renda mensal');
+  const dia = h('input', { class: 'ginput num', type: 'text', inputmode: 'numeric', 'aria-label': 'Dia limite de pagamento', value: '1' });
+  const ini = h('input', { class: 'ginput', type: 'date', 'aria-label': 'Início do contrato', 'aria-required': 'true' });
+  const fim = h('input', { class: 'ginput', type: 'date', 'aria-label': 'Fim do contrato' });
+  const cau = h('input', { class: 'ginput num', type: 'text', inputmode: 'decimal', 'aria-label': 'Caução (nº de rendas)', value: ant ? String(ant.caucao_n).replace('.', ',') : '2' });
+  const aviso = h('p', { class: 'hint peq' });
+  const verAviso = () => {
+    aviso.textContent = ant && ini.value && (!ant.fim || ant.fim >= ini.value)
+      ? 'O contrato de ' + (ant.inquilina || 'sem nome') + ' passa a terminar a ' + dataXL(addDia(ini.value, -1)) + '. Os registos dele ficam guardados.'
+      : (ant ? 'Os registos de ' + (ant.inquilina || 'sem nome') + ' ficam guardados.' : '');
+  };
+  ini.addEventListener('change', verAviso); verAviso();
+  let s;
+  s = sheet('Novo inquilino', [
+    group(grow('Nome', nome), grow('Renda mensal (€)', renda), grow('Dia limite', dia), grow('Início do contrato', ini), grow('Fim do contrato', fim), grow('Caução (nº de rendas)', cau)),
+    aviso], async () => {
+    if (!nome.value.trim()) return s.erro('Escreve o nome do inquilino.', nome);
+    const r = parseNum(renda.value); if (!ok(r) || r < 0) return s.erro('Renda inválida.', renda);
+    const dd = Math.round(parseNum(dia.value)); if (!ok(dd) || dd < 1 || dd > 31) return s.erro('O dia tem de ser entre 1 e 31.', dia);
+    if (!ini.value) return s.erro('Indica o início do contrato.', ini);
+    if (ant && ant.inicio && ini.value <= ant.inicio) return s.erro('O novo contrato tem de começar depois de ' + dataXL(ant.inicio) + ' (início do atual).', ini);
+    if (fim.value && fim.value < ini.value) return s.erro('O fim tem de ser depois do início.', fim);
+    const n = parseNum(cau.value); if (!ok(n) || n < 0) return s.erro('Caução inválida.', cau);
+    if (ant && (!ant.fim || ant.fim >= ini.value)) await q(sb.from('arr_contratos').update({ fim: addDia(ini.value, -1) }).eq('id', ant.id));
+    const novo = await q(sb.from('arr_contratos').insert({ inquilina: nome.value.trim(), renda_base: r, dia_limite: dd, inicio: ini.value, fim: fim.value || null, caucao_n: n }).select().single());
+    S.contratoId = novo.id;
+    await recarregar(); toast('Novo inquilino: ' + nome.value.trim());
+  });
+  nome.focus();
+}
+const addDia = (d, n) => { const [y, m, dd] = d.split('-').map(Number); return iso(new Date(y, m - 1, dd + n)); };
 function abrirFixo(f) {
   const novo = !f, c = S.cfg;
   const tipos = c.tipos_fixos.slice();
@@ -1194,7 +1277,7 @@ async function entrar(user) {
 
 sb.auth.onAuthStateChange(ev => {
   if (ev === 'SIGNED_OUT') {
-    S.user = null; S.cfg = null; S.fixos = []; S.desp = []; S.meses = []; I.cfg = null; I.desp = []; I.meses = []; S.tab = 'mensal'; S.modulo = null;
+    S.user = null; S.cfg = null; S.base = null; S.contratos = []; S.contratoId = null; S.fixos = []; S.desp = []; S.meses = []; I.cfg = null; I.desp = []; I.meses = []; S.tab = 'mensal'; S.modulo = null;
     S.bloqueado = false;
     setTimeout(() => renderLogin(false), 0);
   }

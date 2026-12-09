@@ -734,9 +734,9 @@ set role authenticated;
 set request.jwt.claim.sub = '55555555-5555-5555-5555-555555555555';
 do $$ declare c arr_config; begin
   c := arr_garantir_config();
-  if c.renda_base <> 700 or c.dia_limite <> 8 or c.caucao_n <> 2 or cardinality(c.tipos_fixos) <> 5 or cardinality(c.categorias) <> 7 then raise exception 'T23 falhou: config inicial'; end if;
+  if c.renda_base <> 700 or c.dia_limite <> 1 or c.caucao_n <> 2 or cardinality(c.tipos_fixos) <> 5 or cardinality(c.categorias) <> 7 then raise exception 'T23 falhou: config inicial'; end if;
   c := arr_garantir_config();   -- segunda vez não duplica
-  if (select count(*) from arr_config) <> 1 or (select count(*) from arr_fixos) <> 3 or (select count(*) from arr_meses) <> 3 then raise exception 'T23 falhou: duplicou'; end if;
+  if (select count(*) from arr_config) <> 1 or (select count(*) from arr_fixos) <> 3 or (select count(*) from arr_meses) <> 3 or (select count(*) from arr_contratos) <> 1 or exists (select 1 from arr_meses m join arr_contratos k on k.id = m.contrato_id where k.owner <> m.owner) then raise exception 'T23 falhou: duplicou'; end if;
   if (select pct from arr_meses where mes = '2027-01-01') <> 0.5 or (select pct from arr_meses where mes = '2026-12-01') <> 0 then raise exception 'T23 falhou: periodo inicial'; end if;
   update arr_fixos set valor = 300 where tipo = 'Prestação crédito';
   insert into arr_fixos (desde, tipo, valor) values ('2027-01-01', 'Prestação crédito', 320);

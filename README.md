@@ -30,6 +30,10 @@ git commit -am "..." && git push   # o GitHub Pages publica sozinho (1-2 min)
 
 A app abre no **Início**: um botão grande, quadrado de cantos redondos, por módulo, com um resumo (no T1: o resultado e «A ganhar»/«A perder»). Para acrescentar um módulo, junta-o à lista `MODULOS` em `src/app.js`. Dentro de um módulo, «‹ Início» volta atrás.
 
+## Vários inquilinos (v5.5)
+
+Cada inquilino tem um contrato (`arr_contratos`: nome, renda, dia limite, início, fim, caução). Os meses (`arr_meses`) são de um contrato. «Novo inquilino» na Config cria um contrato novo e põe o fim do anterior na véspera; os registos antigos ficam. A Mensal tem um seletor de inquilino e, no fim, o «Resumo por inquilino». Custos fixos, despesas e categorias são do imóvel; os custos de um mês contam no contrato que tem a renda desse mês.
+
 ## As três folhas (v5)
 
 **Config** (`arr_config`, `arr_fixos`)

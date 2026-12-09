@@ -286,7 +286,7 @@ function ferramentas(page, quem) {
   check(cfg && cfg.renda_base === 700 && cfg.dia_limite === 1 && cfg.caucao_n === 2, 'Config criada: 700 €, renda paga até ao dia 1, 2 rendas');
   const seed = await bd("select to_char(mes,'YYYY-MM') m, pct from arr_meses order by mes");
   check(seed.length === 3 && seed[0].pct === 0 && seed[1].pct === 0.5 && seed[2].pct === 0.5, 'período inicial do Excel: dez 0%, jan e fev 50%');
-  const rh = await page.$$eval('table.xl thead th', x => x.map(t => t.textContent));
+  const rh = await page.$$eval('table.xl >> nth=0 >> thead th', x => x.map(t => t.textContent));
   check(JSON.stringify(rh) === '["Mês","Pagamento","Resultado","Acumulado"]', 'Mensal abre em resumo: Mês · Pagamento · Resultado · Acumulado');
   check((await page.$$('table.xl tbody tr.rs-linha')).length === 12, 'sem data de fim: 12 meses');
   const ordem = await page.evaluate(() => [...document.querySelectorAll('main > *')].map(e => e.className));
@@ -301,7 +301,7 @@ function ferramentas(page, quem) {
   await page.click('table.xl tbody tr.rs-linha .celbtn');
   check(await page.$('tr.rs-det') === null, 'tocar outra vez fecha o pormenor');
   await page.click('button:has-text("Ver tabela completa")');
-  const heads = await page.$$eval('table.xl thead th', x => x.map(t => t.textContent));
+  const heads = await page.$$eval('table.xl >> nth=0 >> thead th', x => x.map(t => t.textContent));
   check(heads.length === 27 && heads[0] === 'Mês' && heads[5] === 'Despesas do mês anterior' && heads[6] === 'Total a receber' && heads[9] === 'Pagamento' && heads[11] === 'Prestação crédito' && heads[21] === 'Mobiliário/Equipamento' && heads[23] === 'Total custos' && heads[26] === 'Notas', 'Mensal: 27 colunas do Excel, pela mesma ordem');
   await G.auditar('mensal vazio');
 
@@ -317,7 +317,7 @@ function ferramentas(page, quem) {
   await page.fill('[aria-label="Início do contrato"]', M0.slice(0, 8) + '15');
   await page.press('[aria-label="Início do contrato"]', 'Tab');
   await page.waitForTimeout(300);
-  const c2 = (await bd('select inquilina, inicio::text i from arr_config'))[0];
+  const c2 = (await bd('select inquilina, inicio::text i from arr_contratos'))[0];
   await page.fill('[aria-label="Fim do contrato"]', mesMais(3).slice(0, 8) + '13');
   await page.press('[aria-label="Fim do contrato"]', 'Tab');
   await page.waitForTimeout(300);
@@ -403,7 +403,7 @@ function ferramentas(page, quem) {
   check(await L(M2, 'Despesasdomêsanterior') === '42,30€' && await L(M2, 'Totalareceber') === '392,30€' && await L(M2, 'Pagamento') === 'Errado' && await L(M2, 'Diferença') === '−42,30€', M2 + ': total a receber = 350 de renda + 42,30 da luz do mês anterior; 350 recebido → Errado −42,30');
   check(await L(M2, 'Resultadoacumulado') === '602,70€' && await L(mesMais(1), 'Totalcustos') === '-', 'acumulado 602,70 €; meses futuros sem custos fixos');
   const sem = await G.semEsp();
-  check((await page.$$('table.xl tbody tr')).length === 6 && await L(mesMais(3), 'Pagamento') !== null && await L(mesMais(4), 'Pagamento') === null, 'meses só até ao fim do contrato: ' + mesXL(M0) + ' a ' + mesXL(mesMais(3)));
+  check((await page.$$('table.xl >> nth=0 >> tbody tr')).length === 6 && await L(mesMais(3), 'Pagamento') !== null && await L(mesMais(4), 'Pagamento') === null, 'meses só até ao fim do contrato: ' + mesXL(M0) + ' a ' + mesXL(mesMais(3)));
   check(sem.includes('Totalrecebido1700,00€') && sem.includes('Totalcustos1097,30€') && sem.includes('Resultadoacumulado602,70€') && sem.includes('Margem35,5%') && sem.includes('Estouaganhar?SIM') && sem.includes('Mesesemprejuízo1'), 'topo: recebido 1700, custos 1097,30, resultado 602,70, margem 35,5%, SIM, 1 mês em prejuízo');
   const bm = await bd("select to_char(mes,'YYYY-MM-DD') m, pct, valor_recebido v, data_recebimento::text d, notas from arr_meses order by mes");
   check(bm.length === 3 && bm[2].pct === 0.5 && bm[2].v === 350 && bm[2].notas === 'Combinado' && bm[0].d === hoje, 'base de dados: 3 meses escritos; data de hoje quando não indicada');
@@ -450,6 +450,30 @@ function ferramentas(page, quem) {
   await page.waitForTimeout(300);
   await G.shot('05-mac');
   await page.setViewportSize(dev.viewport);
+
+  // ===== Novo inquilino =====
+  console.log('Novo inquilino');
+  const antes = (await bd('select count(*)::int n from arr_meses'))[0].n;
+  await folha('Config');
+  await page.click('button:text-is("Novo inquilino")'); await page.waitForSelector('dialog.sheet[open]');
+  await page.fill('.sheet [aria-label="Nome do inquilino"]', 'Rui');
+  await page.fill('.sheet [aria-label="Renda mensal"]', '750');
+  await page.fill('.sheet [aria-label="Início do contrato"]', mesMais(1));
+  await page.press('.sheet [aria-label="Início do contrato"]', 'Tab');
+  check(await G.tem('O contrato de Marta passa a terminar a'), 'novo inquilino: avisa que o contrato anterior termina na véspera');
+  await G.auditar('novo inquilino');
+  await G.guardar();
+  const ks = await bd('select inquilina, renda_base, inicio::text i, fim::text f from arr_contratos order by id');
+  const vespera = (() => { const d = new Date(Number(mesMais(1).slice(0, 4)), Number(mesMais(1).slice(5, 7)) - 1, 0); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
+  check(ks.length === 2 && ks[0].f === vespera && ks[1].inquilina === 'Rui' && ks[1].renda_base === 750 && (await bd('select count(*)::int n from arr_meses'))[0].n === antes, 'contrato da Marta termina na véspera e os registos dela ficam; o do Rui começa vazio');
+  await folha('Mensal');
+  check(await page.$eval('[aria-label="Inquilino"]', e => e.selectedOptions[0].textContent).then(t => t.startsWith('Rui')) && await L(mesMais(1), 'Rendadevida') === '750,00€' && await L(mesMais(1), 'Inquilina') === 'Rui', 'Mensal mostra o Rui: 750 € a partir de ' + mesXL(mesMais(1)));
+  const res = await page.$$eval('table.xl', t => t[t.length - 1].innerText.replace(/\s/g, ''));
+  check(res.includes('Marta') && res.includes('Rui(atual)') && res.includes('1350,00€'), 'resumo por inquilino: Marta (1350 € recebidos) e Rui (atual)');
+  await page.selectOption('[aria-label="Inquilino"]', { index: 0 });
+  check(await L(M0, 'Pagamento') === 'Certo' && await L(M0, 'Inquilina') === 'Marta', 'escolher a Marta mostra os meses dela como estavam');
+  await G.auditar('dois inquilinos');
+  await G.shot('06-dois-inquilinos');
 
   // ===== Voltar ao Início =====
   await page.click('.voltar-inicio');
