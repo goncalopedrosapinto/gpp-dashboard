@@ -234,6 +234,15 @@ function ferramentas(page, quem) {
     const ctx = await browser.newContext(Object.assign({ ...dev, colorScheme: 'light', locale: 'pt-PT', timezoneId: 'Europe/Lisbon' }, extra || {}));
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: umd }));
     await ctx.route(BASE + '/**', rota);
+    // Letra Roboto: servida de tests/e2e/fonts-cache se existir (descarregada à parte); sem ela, usa a letra de recurso
+    const FC = path.join(SCR, 'fonts-cache');
+    await ctx.route(/https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/, r => {
+      const u = r.request().url();
+      const f = u.includes('googleapis') ? path.join(FC, 'roboto.css') : path.join(FC, path.basename(new URL(u).pathname));
+      if (!fs.existsSync(f)) return r.fulfill({ status: 200, contentType: u.includes('googleapis') ? 'text/css' : 'font/woff2', body: '' });
+      const body = fs.readFileSync(f);
+      return r.fulfill({ status: 200, contentType: u.includes('googleapis') ? 'text/css' : 'font/woff2', headers: { 'access-control-allow-origin': '*' }, body: u.includes('googleapis') ? body.toString().replace(/https:\/\/fonts\.gstatic\.com\/[^)]*\//g, 'https://fonts.gstatic.com/') : body });
+    });
     return ctx.newPage();
   };
   const G = ferramentas(await novoIphone(), 'Gonçalo');
@@ -273,7 +282,7 @@ function ferramentas(page, quem) {
   check(await page.$('.tabbar') === null && (await page.$$('.modulo')).length === 5 && await page.$('.modulo:has-text("Como inquilino")') !== null && await page.$('.modulo:has-text("Débitos diretos")') !== null && await page.$('.modulo:has-text("Notas e ideias")') !== null && await page.$('.modulo:has-text("Lista de compras")') !== null, 'abre no Início: um botão por módulo (T1, Como inquilino, Débitos, Notas, Compras), sem separadores');
   check(await page.waitForFunction(() => /Resultado/.test(document.querySelector('.modulo').textContent) && /Por configurar/.test(document.querySelectorAll('.modulo')[1].textContent), null, { timeout: 5000 }).then(() => true, () => false), 'o botão do T1 mostra o resultado');
   const caixa = await page.$eval('.modulo', b => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), getComputedStyle(b).borderTopLeftRadius]; });
-  check(caixa[0] >= 150 && Math.abs(caixa[0] - caixa[1]) <= 1 && caixa[2] === '32px', 'botão grande e quadrado de cantos redondos (' + caixa[0] + '×' + caixa[1] + ')');
+  check(caixa[0] >= 150 && Math.abs(caixa[0] - caixa[1]) <= 1 && caixa[2] === '12px', 'botão grande e quadrado de cantos redondos (' + caixa[0] + '×' + caixa[1] + ')');
   await G.auditar('início');
   await G.shot('00-inicio');
   await page.click('.modulo:has-text("T1 Esmoriz")');

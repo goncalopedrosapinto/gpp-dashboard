@@ -3,3 +3,4 @@ tests/e2e/shots/
 pacote/
 *.zip
 .DS_Store
+tests/e2e/fonts-cache/

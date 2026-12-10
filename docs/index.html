@@ -8,40 +8,44 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="GPP">
-<meta name="theme-color" content="#efece6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#23282a" media="(prefers-color-scheme: dark)">
 <meta name="format-detection" content="telephone=no">
 <meta name="description" content="O meu dia, trabalho, agenda, despesas, compras e notas.">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
 <title>GPP Dashboard</title>
 <style>
 /* GPP Dashboard v4 — visual: creme quente, cartões brancos muito arredondados, cápsulas pretas.
    Regras de UI mantidas: foco visível, alvos ≥ 44px, contraste AA, modo escuro, menos movimento. */
 :root{
-  --bg:#efece6; --card:#ffffff; --card2:#f5f3ef; --text:#1d1c1a; --muted:#68635b; --line:rgb(29 28 26 / .09);
-  --accent:#1d1c1a; --on-accent:#ffffff; --link:#1d1c1a;
-  --pos:#2c7a3a; --neg:#c3382c; --warn-bg:#fdf0d9; --warn-text:#80520a; --press:#ece9e3; --skel:#ebe8e2; --chip:#f0ede8; --segon:#1d1c1a;
-  --logo:#ea580c; --in:#fff4cc; --in-text:#1d3fa8; --laranja:#ef7d32; --verde:#5f9e5f; --azul:#4d78d1; --roxo:#8467e0; --vermelho:#e0483e; --ambar:#f2a93b; --cinza:#a8a39a;
-  --r-card:26px;
+  /* v7 · visual ao estilo Bimby/Cookidoo: cinza-claro, cartões brancos com contorno fino, verde como cor de ação */
+  --bg:#f3f5f3; --card:#ffffff; --card2:#f3f5f3; --text:#23282a; --muted:#5f6467; --line:#dfe2e0; --borda:#dfe2e0;
+  --accent:#008134; --on-accent:#ffffff; --link:#008134; --marca:#00ac46; --marca-suave:#e5f6ec;
+  --pos:#008134; --neg:#c3382c; --warn-bg:#fdf0d9; --warn-text:#80520a; --press:#edefee; --skel:#edefee; --chip:#edefee; --segon:#008134;
+  --logo:#00ac46; --in:#fff4cc; --in-text:#1d3fa8; --laranja:#ef7d32; --verde:#00ac46; --azul:#4d78d1; --roxo:#8467e0; --vermelho:#e0483e; --ambar:#f2a93b; --cinza:#b2b4b5;
+  --r-card:12px; --r-ctl:8px;
   --z-header:10; --z-tabbar:20; --z-toast:40;
-  --shadow-sm:0 1px 2px rgb(29 28 26 / .06);
-  --shadow:0 1px 1px rgb(29 28 26 / .03),0 8px 24px -10px rgb(29 28 26 / .14);
-  --shadow-lg:0 18px 40px -12px rgb(29 28 26 / .28);
+  --shadow-sm:0 0 0 1px var(--borda);
+  --shadow:0 0 0 1px var(--borda),0 2px 6px -2px rgb(35 40 42 / .08);
+  --shadow-lg:0 -1px 0 var(--borda),0 10px 30px -10px rgb(35 40 42 / .25);
 }
 @media (prefers-color-scheme: dark){
   :root{
-    --bg:#121110; --card:#1e1d1b; --card2:#272623; --text:#f3f0ea; --muted:#a9a399; --line:rgb(243 240 234 / .1);
-    --accent:#f3f0ea; --on-accent:#1d1c1a; --link:#f3f0ea;
-    --pos:#5cc46b; --neg:#ff6b5f; --warn-bg:#3a2c10; --warn-text:#ffcf7a; --press:#2b2a27; --skel:#2b2a27; --chip:#2b2a27; --segon:#f3f0ea;
-    --laranja:#f39150; --in:#3a3216; --in-text:#a9c1ff; --verde:#7cbd7c; --azul:#7a9ee6; --roxo:#a18cf0; --vermelho:#ff6b5f; --ambar:#f5bb5c; --cinza:#8a857c;
-    --shadow:0 1px 0 rgb(255 255 255 / .03) inset,0 8px 24px -12px rgb(0 0 0 / .6);
+    --bg:#16191a; --card:#23282a; --card2:#2b3033; --text:#f1f3f2; --muted:#b2b4b5; --line:rgb(241 243 242 / .1); --borda:rgb(241 243 242 / .1);
+    --accent:#3cc46f; --on-accent:#0b1a10; --link:#3cc46f; --marca:#00ac46; --marca-suave:rgb(0 172 70 / .18);
+    --pos:#3cc46f; --neg:#ff6b5f; --warn-bg:#3a2c10; --warn-text:#ffcf7a; --press:#2b3033; --skel:#2b3033; --chip:#2b3033; --segon:#3cc46f;
+    --laranja:#f39150; --in:#3a3216; --in-text:#a9c1ff; --verde:#3cc46f; --azul:#7a9ee6; --roxo:#a18cf0; --vermelho:#ff6b5f; --ambar:#f5bb5c; --cinza:#707375;
+    --shadow:0 0 0 1px var(--borda);
   }
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none !important}
 html,body{margin:0;background:var(--bg);color:var(--text);
-  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Helvetica Neue",Arial,sans-serif;
+  font-family:"Roboto",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
   font-size:17px;line-height:1.3;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
 body{min-height:100dvh}
 body.noscroll{overflow:hidden}
@@ -255,7 +259,7 @@ button.lrow:active{background:var(--press)}
 .switch::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0 / .2);transition:transform .15s ease-out}
 .switch:checked{background:var(--accent)}
 .switch:checked::after{transform:translateX(20px)}
-@media (prefers-color-scheme: dark){.switch:checked::after{background:#1d1c1a}}
+@media (prefers-color-scheme: dark){.switch:checked::after{background:#fff}}
 .inline{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex:1;min-width:0}
 .btn{display:block;width:100%;padding:15px;border-radius:16px;border:0;font-size:17px;font-weight:650;margin:12px 0 0}
 .btn.primary{background:var(--accent);color:var(--on-accent)}
@@ -371,7 +375,7 @@ body.privado #app{visibility:hidden}
   opacity:0;pointer-events:none;transition:opacity .15s ease-out,transform .15s ease-out;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #toast.bad{background:#b3261e}
-@media (prefers-color-scheme: dark){#toast{background:rgb(243 240 234 / .96);color:#1d1c1a}}
+@media (prefers-color-scheme: dark){#toast{background:#f1f3f2;color:#23282a}}
 
 /* Agenda */
 :root{--ag-pessoal:#4d78d1;--ag-trabalho:#c96a22;--ag-bia:#c44d8a;--ag-outro:#8a857c;--ag-pag:#4f8f4f;--ag-google:#2f8a80}
@@ -548,6 +552,118 @@ main > .modulos{max-width:none}
 .voltar-inicio{display:inline-flex;align-items:center;gap:2px;border:0;background:none;color:var(--text);font:inherit;font-size:16px;font-weight:600;padding:0 0 6px;min-height:44px;max-width:1120px}
 .voltar-inicio span{font-size:24px;line-height:1;margin-top:-2px}
 @media (min-width:900px){.top .voltar-inicio{display:flex;margin:0 auto}}
+
+/* ===================== v7 · Visual ao estilo Bimby/Cookidoo =====================
+   Cabeçalho branco com linha fina, títulos em Roboto sem negrito pesado, cartões brancos com contorno,
+   cantos de 8–12 px, botões verdes rectangulares, barra de navegação branca com o separador ativo a verde.
+   Sem logótipos, ícones nem imagens da Vorwerk: só cores, letra e formas. */
+html,body{font-size:16px;line-height:1.4;color:var(--text)}
+.top{background:var(--card);border-bottom:1px solid var(--borda);padding-bottom:12px;-webkit-backdrop-filter:none;backdrop-filter:none}
+.top h1{font-size:26px;font-weight:500;letter-spacing:0}
+.voltar-inicio{color:var(--link);font-weight:500;font-size:15px}
+.voltar-inicio span{font-size:22px}
+main{padding-top:12px}
+.glabel,.xl-titulo{font-size:20px;font-weight:500;letter-spacing:0}
+.xl-titulo.sub{font-size:18px}
+.c-titulo,.stitle,.alert h2{font-weight:500;letter-spacing:0}
+.big,.kv,.c-pct,.pct,.painel .dia,.valorin,.nota-titulo{font-weight:500;letter-spacing:-.01em}
+.mesnome,.gval.strong,.rval,.det dd,.nota-item .rtitle{font-weight:500}
+.hint{font-size:13.5px}
+
+/* Cartões e grupos */
+.group,.cartao,.kpis,.skel{border-radius:var(--r-card);box-shadow:var(--shadow)}
+.kpi .k,.hero .k,.k{color:var(--muted)}
+
+/* Botões: verde, rectangulares (8 px), 48 px de altura */
+.btn,.btn-preto.largo{border-radius:var(--r-ctl);min-height:48px;font-size:17px;font-weight:500;letter-spacing:.2px}
+.btn.primary,.btn-preto{background:var(--accent);color:var(--on-accent)}
+.btn-preto{border-radius:var(--r-ctl);font-weight:500}
+.btn.ghost{background:var(--card);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.btn.danger{background:var(--card);color:var(--neg);box-shadow:inset 0 0 0 1px var(--borda)}
+.addbtn{background:var(--accent);color:var(--on-accent);box-shadow:none;font-weight:400}
+.gearbtn,.navbtn{box-shadow:inset 0 0 0 1px var(--borda)}
+.link{color:var(--link)} .link.b{font-weight:500}
+.mini{border-radius:var(--r-ctl);font-weight:500;color:var(--text)}
+.pilula{border-radius:var(--r-ctl);font-weight:500;box-shadow:inset 0 0 0 1px var(--borda)}
+.c-abrir{color:var(--link);font-weight:500}
+.acts2 button{border-radius:var(--r-ctl)}
+
+/* Filtros e segmentos */
+.chip{border-radius:var(--r-ctl);background:var(--card);box-shadow:inset 0 0 0 1px var(--borda);font-size:14px;font-weight:500}
+.sheet-in .chip,.cartao .chip{background:var(--chip)}
+.chip.on,.chip[aria-pressed="true"],.sheet-in .chip[aria-pressed="true"],.cartao .chip[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);box-shadow:none}
+.seg{border-radius:var(--r-ctl);background:var(--chip);box-shadow:none}
+.seg button{border-radius:6px;font-weight:500}
+.seg button[aria-pressed="true"]{background:var(--card);color:var(--accent);box-shadow:0 1px 2px rgb(35 40 42 / .15)}
+.switch:checked{background:var(--marca)}
+
+/* Campos */
+.campo,.lfield{border-radius:var(--r-ctl);background:var(--card);box-shadow:inset 0 0 0 1px #cccecc}
+.form-tarefa .campo,.form-compra .campo,.form-lista .campo{background:var(--card)}
+.captura-in{border-radius:var(--r-ctl);box-shadow:inset 0 0 0 1px #cccecc}
+.nota-txt{border-radius:var(--r-ctl)}
+@media (prefers-color-scheme: dark){.campo,.lfield,.captura-in{box-shadow:inset 0 0 0 1px var(--borda)}}
+.grow:has(.ginput:focus-visible),.campo:focus-visible,.lfield:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
+
+/* Estados */
+.pill,.est,.mod-estado{border-radius:6px}
+.pill.ok,.est-certo,.mod-estado.ok{background:var(--marca-suave);color:#006b2b}
+@media (prefers-color-scheme: dark){.pill.ok,.est-certo,.mod-estado.ok{color:var(--pos)}}
+
+/* Tabelas: cabeçalho cinza-claro com letra escura, como as tabelas da Cookidoo */
+.xl thead th,.xl thead th:first-child{background:var(--chip);color:var(--text);font-weight:500;font-size:12.5px;border-bottom:1px solid var(--borda)}
+.xl tr.atual th:first-child{box-shadow:inset 4px 0 0 var(--marca)}
+.xl tfoot th,.xl tfoot td{border-top:2px solid var(--marca)}
+.tabela thead th{font-weight:500}
+
+/* Início: mantém os botões largos (quadrados), agora brancos com contorno e ícone verde num círculo */
+.modulos{gap:12px}
+.modulo{border-radius:var(--r-card);box-shadow:var(--shadow);padding:18px}
+.modulo:hover{box-shadow:0 0 0 1px var(--marca),0 4px 14px -6px rgb(35 40 42 / .2)}
+.mod-ico{border-radius:50%;background:var(--marca-suave);color:var(--accent)}
+.mod-nome{font-weight:500;letter-spacing:0}
+.m-laranja,.m-azul,.m-roxo,.m-amarelo,.m-verde{--c:var(--marca)}
+@media (max-width:599px){.mod-ico{border-radius:50%}}
+
+/* Barra de navegação: branca, de ponta a ponta, separador ativo a verde (iPhone em baixo; Mac em cima) */
+.tabbar{left:0;right:0;bottom:0;max-width:none;border-radius:0;padding:4px 8px calc(env(safe-area-inset-bottom, 0px) + 4px);
+  background:var(--card);box-shadow:0 -1px 0 var(--borda);-webkit-backdrop-filter:none;backdrop-filter:none}
+@media (max-width:899px){.tabbar.tres{left:0;right:0}}
+.tab{border-radius:0;font-size:11.5px;font-weight:500;color:var(--muted);position:relative}
+.tab.on{background:none;color:var(--accent)}
+.tab.on::before{content:"";position:absolute;top:-4px;left:22%;right:22%;height:3px;border-radius:0 0 3px 3px;background:var(--marca)}
+main{padding-bottom:calc(100px + env(safe-area-inset-bottom, 0px))}
+#toast{border-radius:var(--r-ctl);background:#23282a;bottom:calc(84px + env(safe-area-inset-bottom, 0px))}
+@media (prefers-color-scheme: dark){#toast{background:#f1f3f2;color:#23282a}}
+
+/* Folhas e alertas */
+dialog.sheet{border-radius:12px 12px 0 0;background:var(--bg)}
+dialog.alert{border-radius:var(--r-card)}
+.grab{background:#cccecc}
+
+/* Calendário, notas e PIN */
+.cal-dia,.dia-sem{border-radius:var(--r-ctl)}
+.nota-item{border-radius:var(--r-ctl)}
+.nota-item[aria-current="true"]{background:var(--marca-suave);color:var(--text);box-shadow:inset 3px 0 0 var(--marca)}
+.nota-item[aria-current="true"] .rsub{color:var(--muted);opacity:1}
+.logo{border-radius:50%;background:var(--marca)}
+.login h1,.pin h1{font-weight:500}
+.pin-tecla{box-shadow:inset 0 0 0 1px var(--borda)}
+.pin-pontos i.on{background:var(--marca);border-color:var(--marca)}
+.visto.on{background-color:var(--marca)}
+
+@media (min-width:900px){
+  .top{padding-top:calc(env(safe-area-inset-top, 0px) + 16px)}
+  #app:has(.tabbar) .top{padding-top:calc(env(safe-area-inset-top, 0px) + 76px)}
+  .tabbar{top:0;bottom:auto;left:0;right:0;transform:none;justify-content:center;gap:8px;padding:0 16px;height:60px;align-items:stretch;
+    box-shadow:0 1px 0 var(--borda)}
+  .tab{flex-direction:row;font-size:15px;padding:0 18px;min-height:60px;gap:8px}
+  .tab.on::before{top:auto;bottom:0;left:12px;right:12px;height:3px;border-radius:3px 3px 0 0}
+  #toast{bottom:28px}
+  dialog.sheet{border-radius:12px}
+  main{padding-bottom:60px}
+  .top .voltar-inicio{width:100%}
+}
 
 /* Toque de app instalada */
 html,body{overscroll-behavior:none}
