@@ -1074,11 +1074,25 @@ function quandoDeb(d) {
   if (d.periodicidade === 'Mensal') return dia ? 'Todos os meses, ' + dia : 'Todos os meses';
   return d.periodicidade + (d.mes ? ', ' + (dia ? dia + ' de ' : '') + MESES_CURTOS[d.mes - 1] : dia ? ', ' + dia : '');
 }
+// Vista: lista (o que tenho) ou calendário corrido (quando sai cada um). Fica lembrada neste aparelho.
+let debVista = null;
+const debVistaAtual = () => debVista || (debVista = lsGet('gpp.debVista') === 'lista' ? 'lista' : 'calendario');
+function escolherVistaDeb() {
+  const v = debVistaAtual();
+  return h('div', { class: 'seg deb-vista', role: 'group', 'aria-label': 'Vista dos débitos' },
+    [['calendario', 'Calendário'], ['lista', 'Lista']].map(([k, t]) => h('button', { type: 'button', 'aria-pressed': v === k ? 'true' : 'false', text: t,
+      onclick: () => { debVista = k; lsSet('gpp.debVista', k); render(); } })));
+}
 function viewDebitos() {
   if (!X.deb) return carregando();
-  const out = [h('h2', { class: 'xl-titulo', text: 'Os meus débitos diretos' }),
-    hint('Débitos pessoais fora das casas (Spotify, Claude, ginásio…). Toca num para editar.')];
-  if (!X.deb.length) { out.push(vazio('Ainda não registaste débitos diretos.', 'Adicionar débito', () => abrirDebito(null))); return out; }
+  const out = [h('h2', { class: 'xl-titulo', text: 'Os meus débitos diretos' })];
+  if (!X.deb.length) {
+    out.push(hint('Débitos pessoais fora das casas (Spotify, Claude, ginásio…).'), vazio('Ainda não registaste débitos diretos.', 'Adicionar débito', () => abrirDebito(null)));
+    return out;
+  }
+  out.push(escolherVistaDeb());
+  if (debVistaAtual() === 'calendario') return out.concat(calendarioDeb());
+  out.push(hint('Débitos pessoais fora das casas (Spotify, Claude, ginásio…). Toca num para editar.'));
   const ord = X.deb.slice().sort((a, b) => (b.ativo - a.ativo) || ((a.dia || 99) - (b.dia || 99)) || a.nome.localeCompare(b.nome));
   out.push(lista(ord.map(d => h('button', { type: 'button', class: 'lrow' + (d.ativo ? '' : ' pausado'), onclick: () => abrirDebito(d) },
     h('div', { class: 'rmain' }, h('div', { class: 'rtitle', text: d.nome }),
@@ -1094,6 +1108,81 @@ function viewDebitos() {
     kpi('Por mês', fmt(mes)), kpi('Por ano', fmt(r2(mes * 12))), kpi('Débitos ativos', String(ativos.length)),
     Object.keys(contas).sort().map(c => kpi('Sai de ' + c, fmt(contas[c]) + '/mês'))));
   if (ativos.some(d => d.periodicidade !== 'Mensal')) out.push(hint('Os débitos trimestrais, semestrais e anuais contam pela parte de cada mês (ex.: 120 € por ano = 10 €/mês).', 'peq'));
+  return out;
+}
+// ---------- Calendário corrido dos débitos (v7.1) ----------
+// Do mês atual para a frente, 12 meses seguidos. Cada mês é uma linha compacta (nº de débitos e total) que abre
+// com os débitos por dia. Regras: mensal = todos os meses; trimestral/semestral/anual repetem a partir do «Mês do débito».
+// Dia 31 num mês de 30 dias (ou fevereiro) passa para o último dia do mês. Sem dia: fica no fim do mês, «dia por indicar».
+const CAL_MESES = 12;
+const calAbertos = new Set();
+let calAbertosIni = false;
+const DIAS_SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+function debNoMes(d, m) {
+  const passo = PERIODOS[d.periodicidade] || 1;
+  if (passo > 1) {
+    if (!d.mes) return null;
+    const mo = Number(m.slice(5, 7));
+    if (((mo - d.mes) % passo + passo) % passo !== 0) return null;
+  }
+  if (!d.dia) return { d, data: null };
+  return { d, data: m.slice(0, 8) + pad2(Math.min(d.dia, ultimoDia(m))) };
+}
+function calendarioDebMeses(deb, ini, n) {
+  const ativos = deb.filter(x => x.ativo);
+  const meses = [];
+  for (let i = 0; i < n; i++) {
+    const m = addMes(ini, i);
+    const itens = ativos.map(x => debNoMes(x, m)).filter(Boolean)
+      .sort((a, b) => (a.data || '9') < (b.data || '9') ? -1 : (a.data || '9') > (b.data || '9') ? 1 : a.d.nome.localeCompare(b.d.nome));
+    meses.push({ m, itens, total: soma(itens, o => Number(o.d.valor)) });
+  }
+  return meses;
+}
+function calendarioDeb() {
+  const hoje = hojeISO(), mA = mesAtual();
+  const meses = calendarioDebMeses(X.deb, mA, CAL_MESES);
+  if (!calAbertosIni) { calAbertos.add(mA); calAbertosIni = true; }
+  const out = [hint('Os próximos 12 meses, mês a mês. Toca num mês para ver os dias; toca num débito para o editar.')];
+  const blocos = meses.map(M => {
+    const aberto = calAbertos.has(M.m), id = 'cal-' + M.m;
+    const porSair = M.m === mA ? M.itens.filter(o => !o.data || o.data >= hoje) : M.itens;
+    const sub = M.itens.length ? M.itens.length + (M.itens.length === 1 ? ' débito' : ' débitos') +
+      (M.m === mA && porSair.length < M.itens.length ? (porSair.length ? ' · ainda saem ' + fmt(soma(porSair, o => Number(o.d.valor))) : ' · já saíram todos') : '') : 'Nenhum débito';
+    const cab = h('button', { type: 'button', class: 'lrow dc-mes' + (M.m === mA ? ' atual' : ''), 'aria-expanded': aberto ? 'true' : 'false', 'aria-controls': id,
+      onclick: () => { if (calAbertos.has(M.m)) calAbertos.delete(M.m); else calAbertos.add(M.m); render(); } },
+      h('span', { class: 'chev', 'aria-hidden': 'true', text: aberto ? '▾' : '▸' }),
+      h('div', { class: 'rmain' }, h('div', { class: 'rtitle', text: nomeMes(M.m) + (M.m === mA ? ' · este mês' : '') }), h('div', { class: 'rsub', text: sub })),
+      h('div', { class: 'rvals' }, h('div', { class: 'rval num', text: fmt(M.total) })));
+    const corpo = aberto && M.itens.length ? h('ul', { class: 'dc-dias', id, role: 'list' }, M.itens.map(o => {
+      const saiu = o.data && o.data < hoje, ehHoje = o.data === hoje;
+      const dt = o.data ? new Date(Number(o.data.slice(0, 4)), Number(o.data.slice(5, 7)) - 1, Number(o.data.slice(8, 10))) : null;
+      const ajustado = o.data && o.d.dia && Number(o.data.slice(8, 10)) !== o.d.dia;
+      const sub2 = [ehHoje ? 'Hoje' : saiu ? 'Já saiu' : null, o.d.periodicidade !== 'Mensal' ? o.d.periodicidade : null, o.d.conta || null,
+        ajustado ? 'dia ' + o.d.dia + ' passa para o último dia do mês' : null, o.data ? null : 'Dia por indicar'].filter(Boolean).join(' · ');
+      return h('li', null, h('button', { type: 'button', class: 'lrow dc-item' + (saiu ? ' saiu' : '') + (ehHoje ? ' hoje' : ''), onclick: () => abrirDebito(o.d) },
+        h('div', { class: 'dc-dia' }, h('b', { class: 'num', text: o.data ? String(Number(o.data.slice(8, 10))) : '?' }), h('span', { text: dt ? DIAS_SEM[dt.getDay()] : '' })),
+        h('div', { class: 'rmain' }, h('div', { class: 'rtitle', text: o.d.nome }), sub2 ? h('div', { class: 'rsub', text: sub2 }) : null),
+        h('div', { class: 'rvals' }, h('div', { class: 'rval num', text: fmt(o.d.valor) }))));
+    })) : null;
+    return h('li', { class: 'dc-bloco' + (aberto ? ' aberto' : '') }, cab, corpo);
+  });
+  out.push(h('ul', { class: 'group dcal', role: 'list', 'aria-label': 'Calendário dos débitos' }, blocos));
+  const semMes = X.deb.filter(x => x.ativo && x.periodicidade !== 'Mensal' && !x.mes);
+  if (semMes.length) out.push(h('p', { class: 'hint warn' }, 'Fora do calendário por não terem mês: ' + semMes.map(x => x.nome).join(', ') + '. ',
+    h('button', { type: 'button', class: 'linkbtn', text: 'Indicar o mês de ' + semMes[0].nome, onclick: () => abrirDebito(semMes[0]) })));
+  out.push(h('button', { type: 'button', class: 'btn ghost', text: 'Adicionar débito', onclick: () => abrirDebito(null) }));
+  // Totais no fim
+  const futuros = [].concat(...meses.map(M => M.itens)).filter(o => o.data && o.data >= hoje);
+  const prox = futuros[0];
+  const dataTxt = o => o.data === hoje ? 'hoje' : Number(o.data.slice(8, 10)) + ' ' + MESES_CURTOS[Number(o.data.slice(5, 7)) - 1];
+  const lim30 = iso(new Date(Date.now() + 30 * 864e5));
+  const mesA = meses[0], aindaMes = mesA.itens.filter(o => !o.data || o.data >= hoje);
+  out.push(h('h3', { class: 'xl-titulo sub', text: 'Totais' }), h('div', { class: 'kpis largo' },
+    kpi('Próximo débito', prox ? prox.d.nome + ' · ' + dataTxt(prox) : '—', 'quebra'),
+    kpi('Ainda sai este mês', fmt(soma(aindaMes, o => Number(o.d.valor)))),
+    kpi('Próximos 30 dias', fmt(soma(futuros.filter(o => o.data <= lim30), o => Number(o.d.valor)))),
+    kpi('Próximos 12 meses', fmt(soma(meses, M => M.total)))));
   return out;
 }
 function abrirDebito(d) {
