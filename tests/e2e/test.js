@@ -588,6 +588,27 @@ function ferramentas(page, quem) {
   await debito('Domínio', '120', 'CGD', 'Anual', '3', '3');
   const dd = await bd('select nome, valor, periodicidade, dia, mes, conta from deb_diretos order by id');
   check(dd.length === 3 && dd[0].conta === 'CGD' && dd[2].periodicidade === 'Anual' && dd[2].mes === 3 && dd[1].dia === 12, 'débitos guardados com conta, dia e periodicidade');
+  // Calendário corrido (v7.1): é a vista por omissão
+  check(await page.$('.deb-vista button[aria-pressed="true"]:has-text("Calendário")') !== null && (await page.$$('.dc-mes')).length === 12, 'débitos: calendário corrido de 12 meses por omissão');
+  check(await page.$('.dc-bloco.aberto .dc-mes.atual') !== null && await page.$('.dc-bloco.aberto .dc-item:has-text("Spotify")') !== null, 'calendário: este mês aberto com o Spotify');
+  const mar = await page.evaluate(() => { const y = new Date().getMonth() + 1 > 3 ? new Date().getFullYear() + 1 : new Date().getFullYear(); return 'Março ' + y; });
+  await page.click(`.dc-mes:has-text("${mar}")`);
+  const blocoMar = (await page.textContent(`.dc-bloco:has(.dc-mes:has-text("${mar}"))`)).replace(/[\s\u00a0\u202f]/g, '');
+  check(blocoMar.includes('Domínio') && blocoMar.includes('148,99€') && blocoMar.includes('3débitos'), 'calendário: o anual (março) entra só nesse mês, com total 10,99 + 18 + 120');
+  // Regras do calendário testadas à parte (o código da app corre aqui no Node)
+  const APPJS = fs.readFileSync(path.join(ROOT, 'src', 'app.js'), 'utf8');
+  const pedaco = re => { const m = APPJS.match(re); if (!m) throw new Error('não encontrei ' + re); return m[0]; };
+  const debNoMes = new Function([pedaco(/const PERIODOS = .*\n/), pedaco(/const pad2 = .*\n/), pedaco(/function ultimoDia\(m\) .*\n/),
+    pedaco(/function debNoMes\(d, m\) \{[\s\S]*?\n\}\n/), 'return debNoMes;'].join(''))();
+  const fev = await (async () => [debNoMes({ periodicidade: 'Mensal', dia: 31 }, '2027-02-01').data, debNoMes({ periodicidade: 'Trimestral', dia: 10, mes: 11 }, '2027-02-01').data,
+    debNoMes({ periodicidade: 'Trimestral', dia: 10, mes: 11 }, '2027-03-01'), debNoMes({ periodicidade: 'Anual', dia: 1, mes: null }, '2027-01-01'), debNoMes({ periodicidade: 'Mensal', dia: null }, '2027-01-01').data])();
+  check(fev[0] === '2027-02-28' && fev[1] === '2027-02-10' && fev[2] === null && fev[3] === null && fev[4] === null, 'calendário: dia 31 passa para 28 de fevereiro; trimestral de novembro cai em fevereiro e não em março');
+  const ordC = await page.evaluate(() => [...document.querySelectorAll('main > *')].map(e => e.className));
+  check(ordC.findIndex(c => /kpis/.test(c)) > ordC.findIndex(c => /dcal/.test(c)) && await G.tem('Próximos 12 meses'), 'calendário: totais no fim');
+  check(await semLado(), 'calendário: sem deslizar para o lado');
+  await page.waitForTimeout(3500); await G.auditar('calendário débitos'); await G.shot('11a-debitos-calendario'); { const vp = page.viewportSize(); await page.setViewportSize({ width: vp.width, height: 1900 }); await G.shot('11c-debitos-calendario-alto'); await page.setViewportSize(vp); }
+  await page.emulateMedia({ colorScheme: 'dark' }); await G.auditar('calendário escuro'); await G.shot('11b-debitos-calendario-escuro'); await page.emulateMedia({ colorScheme: 'light' });
+  await page.click('.deb-vista button:has-text("Lista")');
   const sd = await G.semEsp();
   check(sd.includes('Pormês38,99€') && sd.includes('Porano467,88€') && sd.includes('SaideCGD20,99€/mês') && sd.includes('SaideRevolut18,00€/mês'), 'totais: 10,99 + 18 + 120/12 = 38,99 €/mês; por conta');
   const ordD = await page.evaluate(() => [...document.querySelectorAll('main > *')].map(e => e.className));
@@ -596,7 +617,7 @@ function ferramentas(page, quem) {
   await page.click('.lrow:has-text("Claude")'); await page.waitForSelector('dialog.sheet[open]');
   await page.click('.sheet [aria-label="Ativo"]'); await G.guardar(); await G.toastTem('Claude');
   check((await G.semEsp()).includes('Pormês20,99€') && await page.$('.lrow.pausado:has-text("Claude")') !== null, 'débito pausado sai dos totais');
-  await G.auditar('débitos'); await G.shot('11-debitos');
+  await page.waitForTimeout(400); await G.auditar('débitos'); await G.shot('11-debitos');
   await page.emulateMedia({ colorScheme: 'dark' }); await G.auditar('débitos escuro'); await page.emulateMedia({ colorScheme: 'light' });
   await inicio();
   check(/20,99 € por mês/.test((await page.textContent('.modulo:has-text("Débitos diretos")')).replace(/[  ]/g, ' ')), 'Início: botão dos débitos mostra o total mensal');
