@@ -49,7 +49,7 @@ function subDe(hdr) {
 }
 const ident = k => { if (!/^[a-z_][a-z0-9_]*$/.test(k)) throw new Error('identificador inválido ' + k); return '"' + k + '"'; };
 const ESCALARES = ['criar_casal', 'gerar_convite', 'aceitar_convite', 'definir_divisao', 'gerar_recorrentes', 'registar_apple_pay', 'registar_notificacao', 'criar_conta', 'ajustar_saldo', 'definir_principal', 'renovar_token_calendario', 'calendario_dados', 'capturar'];
-const COMPOSTAS = ['garantir_config', 'nova_tarefa', 'arr_garantir_config', 'inq_garantir_config'];
+const COMPOSTAS = ['garantir_config', 'nova_tarefa', 'arr_garantir_config', 'inq_garantir_config', 'hab_guardar'];
 const log = [];
 
 async function rest(method, p, search, headers, bodyText) {
@@ -279,7 +279,7 @@ function ferramentas(page, quem) {
   await G.pin('1379'); await page.waitForSelector('h1:has-text("Confirma o PIN")'); await G.pin('1379');
   await page.waitForSelector('h1:has-text("Início")');
   await page.waitForSelector('.modulo:has-text("T1 Esmoriz")');
-  check(await page.$('.tabbar') === null && (await page.$$('.modulo')).length === 5 && await page.$('.modulo:has-text("Como inquilino")') !== null && await page.$('.modulo:has-text("Débitos diretos")') !== null && await page.$('.modulo:has-text("Notas e ideias")') !== null && await page.$('.modulo:has-text("Lista de compras")') !== null, 'abre no Início: um botão por módulo (T1, Como inquilino, Débitos, Notas, Compras), sem separadores');
+  check(await page.$('.tabbar') === null && (await page.$$('.modulo')).length === 6 && await page.$('.modulo:has-text("Hábitos")') !== null && await page.$('.modulo:has-text("Como inquilino")') !== null && await page.$('.modulo:has-text("Débitos diretos")') !== null && await page.$('.modulo:has-text("Notas e ideias")') !== null && await page.$('.modulo:has-text("Lista de compras")') !== null, 'abre no Início: um botão por módulo (T1, Como inquilino, Débitos, Notas, Hábitos, Compras), sem separadores');
   check(await page.waitForFunction(() => /Resultado/.test(document.querySelector('.modulo').textContent) && /Por configurar/.test(document.querySelectorAll('.modulo')[1].textContent), null, { timeout: 5000 }).then(() => true, () => false), 'o botão do T1 mostra o resultado');
   const caixa = await page.$eval('.modulo', b => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), getComputedStyle(b).borderTopLeftRadius]; });
   check(caixa[0] >= 150 && Math.abs(caixa[0] - caixa[1]) <= 1 && caixa[2] === '12px', 'botão grande e quadrado de cantos redondos (' + caixa[0] + '×' + caixa[1] + ')');
@@ -656,6 +656,51 @@ function ferramentas(page, quem) {
   await inicio();
   check(/1 artigo por comprar/.test(await page.textContent('.modulo:has-text("Lista de compras")')), 'Início: botão das compras mostra o que falta');
   await G.shot('14-inicio-cinco');
+
+  // ===== Hábitos (v7.2) =====
+  console.log('Hábitos');
+  await page.click('.modulo:has-text("Hábitos")'); await page.waitForSelector('h1:has-text("Hábitos")');
+  check(await page.$('.tabbar') === null && await G.tem('A lista de suplementos aparece depois') && await G.tem('Ainda não houve nenhum envio'), 'Hábitos: ecrã único; sem envios do widget explica porquê');
+  const anoA = Number(hoje.slice(0, 4)), nAno = (Date.UTC(anoA + 1, 0, 1) - Date.UTC(anoA, 0, 1)) / 864e5;
+  check((await page.$$('.hb-ano > rect:not(.hb-hoje)')).length === nAno, 'ano: um quadradinho por dia (' + nAno + ')');
+  // o widget envia: hoje completo e ontem só treino
+  const ontem = (() => { const x = new Date(); x.setDate(x.getDate() - 1); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); })();
+  const LS = ['Creatina', 'Magnésio', 'Ómega 3'];
+  await bd('insert into hab_config (owner, widget) values ($1, true)', [USER.id]);
+  await bd('select hab_sincronizar($1::jsonb)', [JSON.stringify({ lista: LS, dias: [{ d: hoje, e: Date.now() - 5000, c: true, t: true, s: LS, l: LS }, { d: ontem, e: Date.now() - 9000, c: false, t: true, s: ['Creatina'], l: LS }] })]);
+  await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.waitForSelector('.hb-linha:has-text("Ómega 3")');
+  check((await page.$$('.hb-linha[aria-checked="true"]')).length === 5, 'envio do widget: hoje aparece com os 5 vistos');
+  check((await page.$$('.hb-ano polygon')).length === 2 && (await page.$$('.hb-ano line')).length === 1, 'ano: hoje partido em verde e laranja, com a risca azul');
+  check(/2$/.test((await page.textContent('.kpi:has-text("Treinos")')).trim()) && await G.tem('Último envio'), 'totais do ano: 2 treinos');
+  await page.click('.hb-linha:has-text("Magnésio")');
+  await page.waitForFunction(() => document.querySelectorAll('.hb-ano line').length === 0);
+  await page.waitForTimeout(300);
+  const dh = (await bd('select tomados, todos, origem from hab_dias where dia = $1', [hoje]))[0];
+  check(dh.tomados.length === 2 && !dh.todos && dh.origem === 'app', 'tirar um suplemento grava e apaga a risca');
+  for (const n of ['Comi bem', 'Treinei', 'Magnésio']) await page.click('.hb-linha:has-text("' + n + '")');   // toques seguidos
+  await page.waitForTimeout(500);
+  const dh2 = (await bd('select comeu, treinou, todos from hab_dias where dia = $1', [hoje]))[0];
+  check(!dh2.comeu && !dh2.treinou && dh2.todos, 'três toques seguidos gravam por ordem');
+  await G.auditar('hábitos'); await G.shot('15-habitos'); check(await semLado(), 'hábitos: sem deslizar para o lado');
+  // corrigir ontem no calendário
+  if (ontem.slice(0, 7) !== hoje.slice(0, 7)) await page.click('[aria-label="Mês anterior"]');
+  await page.click('.hb-dia[aria-label^="' + Number(ontem.slice(8)) + ' de "]'); await page.waitForSelector('dialog.sheet[open]');
+  check((await page.$$('.sheet .hb-linha[aria-checked="true"]')).length === 2, 'dia: abre com o que o widget marcou');
+  await page.click('.sheet .hb-linha:has-text("Comi bem")'); await page.click('.sheet .hb-linha:has-text("Magnésio")'); await page.click('.sheet .hb-linha:has-text("Ómega 3")');
+  await G.auditar('hábitos: dia'); await G.shot('16-habitos-dia');
+  await G.guardar(); await G.toastTem('Dia guardado');
+  const dOntem = (await bd('select comeu, treinou, todos from hab_dias where dia = $1', [ontem]))[0];
+  check(dOntem.comeu && dOntem.treinou && dOntem.todos, 'dia corrigido fica completo');
+  const rw = (await bd('select hab_sincronizar($1::jsonb) r', [JSON.stringify({ dias: [] })]))[0].r;
+  check(rw.dias.find(x => x[0] === ontem)[1] === 7, 'o widget recebe a correção');
+  check(await page.$eval('[aria-label="Mês seguinte"]', b => b.disabled) || ontem.slice(0, 7) !== hoje.slice(0, 7), 'não há meses futuros');
+  await page.click('[aria-label="Mês anterior"]'); await page.waitForTimeout(100);
+  check((await page.$$('.hb-dia')).length >= 28 && await page.$('.hb-dia.hoje') === null, 'mês anterior no calendário');
+  await page.emulateMedia({ colorScheme: 'dark' }); await G.auditar('hábitos escuro'); await G.shot('17-habitos-escuro'); await page.emulateMedia({ colorScheme: 'light' });
+  await inicio();
+  check(/Hoje: 3 de 5/.test(await page.textContent('.modulo:has-text("Hábitos")')), 'Início: botão dos hábitos mostra o dia de hoje');
+  await G.shot('18-inicio-seis');
   await page.click('.modulo:has-text("T1 Esmoriz")'); await page.waitForSelector('table.xl');
 
   // ===== Sair =====
