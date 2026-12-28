@@ -4,7 +4,7 @@
 // ===================== Configuração =====================
 const SUPABASE_URL = 'https://klmjdjhvsxvopctgmhyu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_L3QfJtwa_wYBCsHN4uzgXQ_rcp52nL8';
-const VERSAO = 'v6.1 · dez 2026';
+const VERSAO = 'v7.2 · dez 2026';
 const app = document.getElementById('app');
 if (!window.supabase || !window.supabase.createClient) {
   app.textContent = 'Não foi possível carregar a ligação ao servidor. Verifica a internet e abre outra vez.';
@@ -53,6 +53,7 @@ const ICONS = {
   cartao: ['M3 6.5A1.5 1.5 0 0 1 4.5 5h15A1.5 1.5 0 0 1 21 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z', 'M3 10h18', 'M7 15h4'],
   nota: ['M6 3h9l4 4v14H6z', 'M14 3v5h5', 'M9 12.5h7', 'M9 16.5h5'],
   saco: ['M6 8h12l-1.2 12H7.2L6 8z', 'M9 8V6.5a3 3 0 0 1 6 0V8'],
+  habitos: ['M4 4h6.5v6.5H4z', 'M13.5 4H20v6.5h-6.5z', 'M4 13.5h6.5V20H4z', 'M13.5 17l2.3 2.3L20 14.5'],
   visto: ['M5 12.5l4.5 4.5L19 7.5'],
   config: ['M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M1 14h6', 'M9 8h6', 'M17 16h6']
 };
@@ -1055,14 +1056,16 @@ function iProximoMes() {
 
 // ===================== Módulos simples (v6.1): Débitos diretos · Notas · Lista de compras =====================
 // Um ecrã cada (sem separadores). Débitos: deb_diretos. Notas e compras: tabelas da v4.0.
-const X = { deb: null, notas: null, compras: null };
+const X = { deb: null, notas: null, compras: null, hab: null };
 async function carregarExtras() {
   const res = await Promise.allSettled([
     q(sb.from('deb_diretos').select('*').order('dia', { nullsFirst: false }).order('id')),
     q(sb.from('notas').select('*').order('atualizada_em', { ascending: false })),
-    q(sb.from('compras').select('*').order('criada_em'))
+    q(sb.from('compras').select('*').order('criada_em')),
+    carregarHab()
   ]);
   ['deb', 'notas', 'compras'].forEach((k, i) => { if (res[i].status === 'fulfilled') X[k] = res[i].value || []; else { if (!X[k]) X[k] = []; erro(res[i].reason); } });
+  if (res[3].status === 'fulfilled') X.hab = res[3].value; else erro(res[3].reason);
 }
 
 // ---------- Débitos diretos ----------
@@ -1271,6 +1274,130 @@ function resumoNotas() {
   return { linha: X.notas.length + (X.notas.length === 1 ? ' nota' : ' notas'), estado: null };
 }
 
+// ---------- Hábitos (v7.2) ----------
+// Um registo por dia: comi bem, treinei e suplementos. As marcas vêm do widget «Ano em Quadradinhos» do iPhone
+// (hab_sincronizar) e qualquer dia se corrige aqui (hab_guardar). Num dia mudado nos dois lados fica a alteração mais recente.
+let habMes = null;   // mês à vista ('AAAA-MM-01')
+const habVazio = dia => ({ dia, comeu: false, treinou: false, tomados: [], lista: [], todos: false });
+const habDia = dia => X.hab.dias[dia] || habVazio(dia);
+const habIgual = (a, b) => { const f = t => t.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, ''); return f(a) === f(b); };
+const habTomou = (d, nome) => d.tomados.some(t => habIgual(t, nome));
+const habLista = d => (d.lista.length ? d.lista : X.hab.lista);          // a lista desse dia; sem ela, a atual
+const habMarca = d => (d.comeu ? 1 : 0) + (d.treinou ? 2 : 0) + (d.todos ? 4 : 0);
+async function carregarHab() {
+  const [cfg, dias] = await Promise.all([
+    q(sb.from('hab_config').select('*')),
+    q(sb.from('hab_dias').select('*').gte('dia', (new Date().getFullYear() - 1) + '-01-01').order('dia'))   // este ano e o anterior
+  ]);
+  const o = {};
+  (dias || []).forEach(d => { o[d.dia] = d; });
+  return { dias: o, lista: cfg && cfg[0] ? cfg[0].lista : [], widgetEm: cfg && cfg[0] ? cfg[0].widget_em : null };
+}
+async function guardarHab(d) {
+  const r = await q(sb.rpc('hab_guardar', { p_dia: d.dia, p_comeu: d.comeu, p_treinou: d.treinou, p_tomados: d.tomados, p_lista: habLista(d) }));
+  X.hab.dias[d.dia] = Array.isArray(r) ? r[0] : r;
+}
+// Um dia como no widget: verde = comi bem, laranja = treinei, os dois = cortado na diagonal, risca azul = todos os suplementos
+function svgEl(tag, at) { const e = document.createElementNS(SVGNS, tag); Object.keys(at).forEach(k => e.setAttribute(k, at[k])); return e; }
+function pecasHab(marca, x, y, c, futuro) {
+  const n = v => Math.round(v * 100) / 100, g = c * 0.08, out = [];
+  if ((marca & 3) === 3) {
+    out.push(svgEl('polygon', { class: 'hb-comi', points: [[x, y + g], [x, y + c], [x + c - g, y + c]].map(p => p.map(n).join()).join(' ') }),
+      svgEl('polygon', { class: 'hb-treino', points: [[x + g, y], [x + c, y], [x + c, y + c - g]].map(p => p.map(n).join()).join(' ') }));
+  } else out.push(svgEl('rect', { class: marca & 1 ? 'hb-comi' : marca & 2 ? 'hb-treino' : futuro ? 'hb-fut' : 'hb-vazio', x: n(x), y: n(y), width: n(c), height: n(c) }));
+  if (marca & 4) { const i = c * 0.11; out.push(svgEl('line', { class: 'hb-supl', x1: n(x + i), y1: n(y + i), x2: n(x + c - i), y2: n(y + c - i), 'stroke-width': n(c * 0.3) })); }
+  return out;
+}
+function diasDoAno(ano) { const out = []; for (let d = new Date(ano, 0, 1); d.getFullYear() === ano; d.setDate(d.getDate() + 1)) out.push(iso(d)); return out; }
+function contasHab(dias) {
+  const c = { comi: 0, treinos: 0, todos: 0 };
+  dias.forEach(x => { const d = X.hab.dias[x]; if (!d) return; if (d.comeu) c.comi++; if (d.treinou) c.treinos++; if (d.todos) c.todos++; });
+  return c;
+}
+const nDias = n => n + (n === 1 ? ' dia' : ' dias');
+function anoHab(ano) {
+  const COLS = 25, c = 10, p = 12.5, dias = diasDoAno(ano), hoje = hojeISO(), linhas = Math.ceil(dias.length / COLS), k = contasHab(dias);
+  const s = svgEl('svg', { class: 'hb-ano', viewBox: '-1 -1 ' + (COLS * p - 0.5) + ' ' + (linhas * p - 0.5), role: 'img',
+    'aria-label': ano + ': ' + nDias(k.comi) + ' a comer bem, ' + k.treinos + (k.treinos === 1 ? ' treino' : ' treinos') + ', ' + nDias(k.todos) + ' com todos os suplementos' });
+  dias.forEach((d, i) => {
+    const x = (i % COLS) * p, y = Math.floor(i / COLS) * p;
+    pecasHab(habMarca(habDia(d)), x, y, c, d > hoje).forEach(e => s.append(e));
+    if (d === hoje) s.append(svgEl('rect', { class: 'hb-hoje', x: x - 0.4, y: y - 0.4, width: c + 0.8, height: c + 0.8 }));
+  });
+  return s;
+}
+function mesHab(m) {
+  const hoje = hojeISO(), n = ultimoDia(m), vazias = (new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1).getDay() + 6) % 7, cels = [];
+  for (let i = 0; i < vazias; i++) cels.push(h('span', { 'aria-hidden': 'true' }));
+  for (let i = 1; i <= n; i++) {
+    const dia = m.slice(0, 8) + pad2(i), d = habDia(dia), futuro = dia > hoje, L = habLista(d), t = L.filter(x => habTomou(d, x)).length;
+    const diz = [d.comeu && 'comi bem', d.treinou && 'treinei', t && t + ' de ' + L.length + ' suplementos'].filter(Boolean).join(', ') || 'nada marcado';
+    const s = svgEl('svg', { viewBox: '0 0 10 10', 'aria-hidden': 'true' });
+    pecasHab(habMarca(d), 0, 0, 10, futuro).forEach(e => s.append(e));
+    cels.push(h('button', { type: 'button', class: 'hb-dia' + (dia === hoje ? ' hoje' : ''), disabled: futuro, 'aria-current': dia === hoje ? 'date' : null,
+      'aria-label': i + ' de ' + mesMin(m).replace(/ \d+$/, '') + ': ' + (futuro ? 'ainda não chegou' : diz), onclick: () => abrirDiaHab(dia) }, h('span', { class: 'num', text: String(i) }), s));
+  }
+  return h('div', { class: 'hb-mes' }, h('div', { class: 'hb-sem', 'aria-hidden': 'true' }, ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map(x => h('span', { text: x }))), h('div', { class: 'hb-grelha' }, cels));
+}
+// Uma linha com visto, como na lista de compras: um toque marca, outro tira
+function linhaHab(rotulo, feito, mudar) {
+  return h('button', { type: 'button', class: 'lrow hb-linha', role: 'checkbox', 'aria-checked': String(feito), onclick: mudar },
+    h('span', { class: 'visto' + (feito ? ' on' : ''), 'aria-hidden': 'true' }, feito ? icon(ICONS.visto) : null), h('span', { class: 'rmain rtitle', text: rotulo }));
+}
+function linhasHab(d, mudou) {
+  const troca = nome => { const tinha = habTomou(d, nome); return Object.assign({}, d, { tomados: tinha ? d.tomados.filter(t => !habIgual(t, nome)) : d.tomados.concat(nome) }); };
+  return [linhaHab('Comi bem', d.comeu, () => mudou(Object.assign({}, d, { comeu: !d.comeu }))), linhaHab('Treinei', d.treinou, () => mudou(Object.assign({}, d, { treinou: !d.treinou })))]
+    .concat(habLista(d).map(nome => linhaHab(nome, habTomou(d, nome), () => mudou(troca(nome)))));
+}
+let habAGuardar = Promise.resolve();
+function marcarHoje(d) {   // mostra logo; se não gravar, volta atrás
+  const antes = X.hab.dias[d.dia], L = habLista(d);
+  const novo = X.hab.dias[d.dia] = Object.assign({}, d, { lista: L, todos: L.length > 0 && L.every(x => habTomou(d, x)) });
+  render();
+  habAGuardar = habAGuardar.then(async () => {
+    try { const r = await q(sb.rpc('hab_guardar', { p_dia: novo.dia, p_comeu: novo.comeu, p_treinou: novo.treinou, p_tomados: novo.tomados, p_lista: L })); if (X.hab.dias[d.dia] === novo) X.hab.dias[d.dia] = Array.isArray(r) ? r[0] : r; }
+    catch (e) { if (X.hab.dias[d.dia] === novo) { if (antes) X.hab.dias[d.dia] = antes; else delete X.hab.dias[d.dia]; render(); } erro(e); }
+  });
+}
+function mudarMesHab(n) { habMes = addMes(habMes, n); render(); const b = document.querySelector('.hb-nav button:' + (n < 0 ? 'first-of-type' : 'last-of-type')); if (b && !b.disabled) b.focus(); }
+function viewHabitos() {
+  if (!X.hab) return carregando();
+  if (!habMes) habMes = mesAtual();
+  const hoje = hojeISO(), d = habDia(hoje), ano = Number(habMes.slice(0, 4)), k = contasHab(diasDoAno(ano)), minimo = (new Date().getFullYear() - 1) + '-01-01';
+  const seg = new Date(); seg.setDate(seg.getDate() - (seg.getDay() + 6) % 7);
+  const semana = []; for (let i = 0; i < 7; i++) { semana.push(iso(seg)); seg.setDate(seg.getDate() + 1); }
+  const legenda = [[1, 'Comi bem'], [2, 'Treinei'], [3, 'Os dois'], [4, 'Todos os suplementos']].map(([m, t]) => { const s = svgEl('svg', { viewBox: '0 0 10 10', 'aria-hidden': 'true' }); pecasHab(m, 0, 0, 10, false).forEach(e => s.append(e)); return h('li', null, s, t); });
+  return [
+    h('h2', { class: 'xl-titulo', text: 'Hoje, ' + Number(hoje.slice(8)) + ' de ' + mesMin(mesAtual()).replace(/ \d+$/, '') }),
+    h('div', { class: 'hb-lista' }, group(linhasHab(d, marcarHoje))),
+    X.hab.lista.length ? null : hint('A lista de suplementos aparece depois do primeiro «Guardar» no widget.'),
+    h('h2', { class: 'xl-titulo sub', text: 'O ano de ' + ano }),
+    h('div', { class: 'cartao hb-cartao' }, anoHab(ano), h('ul', { class: 'hb-legenda', role: 'list' }, legenda)),
+    h('div', { class: 'hb-nav' },
+      h('button', { type: 'button', 'aria-label': 'Mês anterior', disabled: habMes <= minimo, onclick: () => mudarMesHab(-1) }, '‹'),
+      h('h2', { class: 'xl-titulo sub', 'aria-live': 'polite', text: nomeMes(habMes) }),
+      h('button', { type: 'button', 'aria-label': 'Mês seguinte', disabled: habMes >= mesAtual(), onclick: () => mudarMesHab(1) }, '›')),
+    h('div', { class: 'cartao hb-cartao' }, mesHab(habMes)),
+    hint('Toca num dia para o corrigir.'),
+    h('h3', { class: 'xl-titulo sub', text: 'Totais de ' + ano }), h('div', { class: 'kpis largo' },
+      kpi('A comer bem', nDias(k.comi)), kpi('Treinos', String(k.treinos)), kpi('Todos os suplementos', nDias(k.todos)), kpi('Treinos esta semana', String(contasHab(semana).treinos))),
+    hint('As marcas do widget chegam aqui quando carregas em «Guardar» no widget. ' + (X.hab.widgetEm ? 'Último envio: ' + new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(X.hab.widgetEm)) + '.' : 'Ainda não houve nenhum envio.'), 'peq')
+  ].filter(Boolean);
+}
+function abrirDiaHab(dia) {
+  let d = Object.assign({}, habDia(dia));
+  const caixa = h('div', { class: 'group' });
+  const desenhar = foco => { caixa.replaceChildren(...linhasHab(d, novo => { const i = Array.prototype.indexOf.call(caixa.children, document.activeElement); d = novo; desenhar(i); })); if (foco >= 0 && caixa.children[foco]) caixa.children[foco].focus(); };
+  desenhar(-1);
+  const dt = new Date(Number(dia.slice(0, 4)), Number(dia.slice(5, 7)) - 1, Number(dia.slice(8)));
+  sheet(cap(new Intl.DateTimeFormat('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' }).format(dt)), [caixa], async () => { await guardarHab(d); render(); toast('Dia guardado'); });
+}
+function resumoHab() {
+  if (!X.hab) return { linha: 'A carregar…', estado: null };
+  const d = habDia(hojeISO()), L = habLista(d), feitos = (d.comeu ? 1 : 0) + (d.treinou ? 1 : 0) + L.filter(x => habTomou(d, x)).length, total = 2 + L.length;
+  return { linha: 'Hoje: ' + feitos + ' de ' + total, estado: feitos === total ? 'Dia completo' : null, ok: true };
+}
+
 // ---------- Lista de compras ----------
 function linhaCompra(x) {
   return h('div', { class: 'lrow' + (x.comprado ? ' feita' : '') },
@@ -1347,6 +1474,7 @@ const MODULOS = [
   { id: 'inq', nome: () => 'Como inquilino', icone: 'chave', cor: 'm-azul', resumo: resumoInq },
   { id: 'deb', nome: () => 'Débitos diretos', icone: 'cartao', cor: 'm-roxo', resumo: resumoDeb, view: viewDebitos, novo: () => X.deb && abrirDebito(null), rotulo: 'Novo débito direto' },
   { id: 'notas', nome: () => 'Notas e ideias', icone: 'nota', cor: 'm-amarelo', resumo: resumoNotas, view: viewNotas, novo: () => X.notas && abrirNota(null), rotulo: 'Nova nota' },
+  { id: 'hab', nome: () => 'Hábitos', icone: 'habitos', cor: 'm-verde', resumo: resumoHab, view: viewHabitos, novo: () => X.hab && abrirDiaHab(hojeISO()), rotulo: 'Editar o dia de hoje' },
   { id: 'compras', nome: () => 'Lista de compras', icone: 'saco', cor: 'm-verde', resumo: resumoCompras, view: viewCompras, novo: () => { const c = document.getElementById('nova-compra'); if (c) c.focus(); }, rotulo: 'Novo artigo' }
 ];
 function resumoT1() {
@@ -1581,7 +1709,7 @@ async function entrar(user) {
 
 sb.auth.onAuthStateChange(ev => {
   if (ev === 'SIGNED_OUT') {
-    S.user = null; S.cfg = null; S.base = null; S.contratos = []; S.contratoId = null; S.fixos = []; S.desp = []; S.meses = []; I.cfg = null; I.desp = []; I.meses = []; X.deb = null; X.notas = null; X.compras = null; S.tab = 'mensal'; S.modulo = null;
+    S.user = null; S.cfg = null; S.base = null; S.contratos = []; S.contratoId = null; S.fixos = []; S.desp = []; S.meses = []; I.cfg = null; I.desp = []; I.meses = []; X.deb = null; X.notas = null; X.compras = null; X.hab = null; habMes = null; S.tab = 'mensal'; S.modulo = null;
     S.bloqueado = false;
     setTimeout(() => renderLogin(false), 0);
   }

@@ -767,4 +767,61 @@ do $$ begin
 end $$;
 reset role;
 
+\echo '--- T24: hábitos (hab_*) ---'
+insert into hab_config (owner, lista, widget) values ('11111111-1111-1111-1111-111111111111', '{Creatina,Magnésio}', true);
+do $$ begin
+  begin insert into hab_config (owner, widget) values ('22222222-2222-2222-2222-222222222222', true); raise exception 'T24 falhou: dois widgets';
+  exception when unique_violation then null; end;
+end $$;
+-- o widget envia dois dias e um que ainda não chegou; aspas no nome não estragam nada
+select hab_sincronizar(jsonb_build_object('lista', jsonb_build_array('Creatina', 'Magnésio', 'Óleo d''alho'), 'dias', jsonb_build_array(
+  jsonb_build_object('d', hoje_lisboa(), 'e', extract(epoch from now()) * 1000 - 60000, 'c', true, 't', true, 's', jsonb_build_array('Creatina', 'Magnésio', 'Óleo d''alho'), 'l', jsonb_build_array('Creatina', 'Magnésio', 'Óleo d''alho')),
+  jsonb_build_object('d', hoje_lisboa() + 5, 'e', 0, 'c', true)))) as r24 \gset
+do $$ declare d hab_dias; begin
+  select * into d from hab_dias;   -- só um: o dia futuro não entra
+  if d.dia <> hoje_lisboa() or not d.comeu or not d.treinou or not d.todos or d.origem <> 'widget' or d.owner <> '11111111-1111-1111-1111-111111111111' then raise exception 'T24 falhou: envio do widget'; end if;
+  if (select lista from hab_config where widget) <> '{Creatina,Magnésio,"Óleo d''alho"}' then raise exception 'T24 falhou: lista atual'; end if;
+end $$;
+select (:'r24'::jsonb->'dias'->0->>1) = '7' and jsonb_array_length(:'r24'::jsonb->'dias') = 1 as r24ok \gset
+\if :r24ok
+\else
+  \echo 'T24 falhou: resposta ao widget'
+  select 1/0;
+\endif
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ declare d hab_dias; begin
+  d := hab_guardar(hoje_lisboa(), true, false, '{Creatina}', '{Creatina,Magnésio}');   -- a app corrige
+  if d.treinou or d.todos or d.origem <> 'app' then raise exception 'T24 falhou: correção na app'; end if;
+  begin perform hab_guardar(hoje_lisboa() + 1, true, false, '{}', '{}'); raise exception 'T24 falhou: dia futuro';
+  exception when invalid_parameter_value then null; end;
+  begin perform hab_sincronizar('{}'); raise exception 'T24 falhou: authenticated chamou a função do widget';
+  exception when insufficient_privilege then null; end;
+  begin update hab_config set widget = false; raise exception 'T24 falhou: a app mudou a ligação do widget';
+  exception when insufficient_privilege then null; end;
+end $$;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$ begin
+  if exists (select 1 from hab_dias) or exists (select 1 from hab_config) then raise exception 'T24 falhou: outra conta vê os hábitos'; end if;
+end $$;
+reset role;
+do $$ declare r jsonb; begin
+  -- marca antiga do widget não apaga a correção mais recente da app; uma mais nova ganha
+  update hab_dias set atualizado_em = now() - interval '1 minute';
+  r := hab_sincronizar(jsonb_build_object('dias', jsonb_build_array(jsonb_build_object('d', hoje_lisboa(), 'e', extract(epoch from now()) * 1000 - 3600000, 'c', false, 't', true))));
+  if (select treinou from hab_dias) or (r->'dias'->0->>1)::int <> 1 then raise exception 'T24 falhou: marca antiga ganhou'; end if;
+  r := hab_sincronizar(jsonb_build_object('dias', jsonb_build_array(jsonb_build_object('d', hoje_lisboa(), 'e', extract(epoch from now()) * 1000, 'c', false, 't', true))));
+  if not (select treinou from hab_dias) or (select comeu from hab_dias) then raise exception 'T24 falhou: marca nova não ganhou'; end if;
+  r := hab_sincronizar('{}');   -- só receber
+  if jsonb_array_length(r->'dias') <> 1 or (select cardinality(lista) from hab_config where widget) <> 3 then raise exception 'T24 falhou: receber'; end if;
+  raise notice 'habitos: OK';
+end $$;
+set role anon;
+do $$ begin
+  begin perform 1 from hab_dias; raise exception 'T24 falhou: anon leu'; exception when insufficient_privilege then null; end;
+  begin perform hab_sincronizar('{}'); raise exception 'T24 falhou: anon chamou'; exception when insufficient_privilege then null; end;
+  begin perform hab_guardar(hoje_lisboa(), true, true, '{}', '{}'); raise exception 'T24 falhou: anon guardou'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
 \echo 'TODOS OS TESTES PASSARAM'

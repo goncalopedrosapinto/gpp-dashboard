@@ -86,3 +86,12 @@ Três módulos simples no Início, cada um com um só ecrã (sem separadores). N
 - **Débitos diretos** (`deb_diretos`): nome, valor, periodicidade (mensal, trimestral, semestral, anual), dia, conta bancária de onde sai, observações e ativo/pausado. Totais no fim: por mês (os não mensais contam pela parte de cada mês), por ano e por conta.
 - **Notas e ideias** (`notas`, da v4.0): lista da mais recente para a mais antiga; tocar abre a nota.
 - **Lista de compras** (`compras`, da v4.0): adicionar, marcar como comprado, limpar comprados.
+
+## Hábitos (v7.2)
+
+Módulo do Início com um registo por dia: comi bem, treinei e suplementos (migração `20261228_v7_2_habitos.sql`).
+- **Tabelas:** `hab_dias` (um dia por linha; guarda também a lista de suplementos que valia nesse dia) e `hab_config` (lista atual e a que conta está ligado o widget). RLS por dono; a app só lê `hab_config`.
+- **Widget do iPhone «Ano em Quadradinhos»:** marca no próprio widget e, ao tocar em «Guardar», chama `hab_sincronizar(jsonb)` pela ligação do Supabase à conta do Claude. Envia os dias por guardar e recebe o ano. `anon` e `authenticated` não podem chamar esta função.
+- **App:** «Hoje» marca com um toque; no calendário, tocar num dia corrige-o (`hab_guardar`). Num dia mudado nos dois lados fica a alteração mais recente; o widget mostra as correções no «Guardar» seguinte.
+- **Lista de suplementos:** muda-se no widget (Edit Widget › Habits) e chega à app no «Guardar» seguinte.
+- **Quadradinhos:** verde = comi bem, laranja = treinei, os dois = cortado na diagonal, risca azul = todos os suplementos da lista.
