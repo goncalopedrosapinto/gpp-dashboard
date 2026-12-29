@@ -4,7 +4,7 @@
 // ===================== Configuração =====================
 const SUPABASE_URL = 'https://klmjdjhvsxvopctgmhyu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_L3QfJtwa_wYBCsHN4uzgXQ_rcp52nL8';
-const VERSAO = 'v7.4 · dez 2026';
+const VERSAO = 'v7.5 · dez 2026';
 const app = document.getElementById('app');
 if (!window.supabase || !window.supabase.createClient) {
   app.textContent = 'Não foi possível carregar a ligação ao servidor. Verifica a internet e abre outra vez.';
@@ -1274,7 +1274,7 @@ function resumoNotas() {
   return { linha: X.notas.length + (X.notas.length === 1 ? ' nota' : ' notas'), estado: null };
 }
 
-// ---------- Hábitos (v7.4) ----------
+// ---------- Hábitos (v7.5) ----------
 // Um registo por dia: cada refeição (bem, mal ou por registar), treinei e suplementos. As marcas vêm do widget «Ano em Quadradinhos» do iPhone
 // (hab_sincronizar) e qualquer dia se corrige aqui (hab_guardar). Num dia mudado nos dois lados fica a alteração mais recente.
 let habMes = null;   // mês à vista ('AAAA-MM-01')
@@ -1285,7 +1285,9 @@ const habIgual = (a, b) => { const f = t => t.toLowerCase().normalize('NFD').rep
 const habTomou = (d, nome) => d.tomados.some(t => habIgual(t, nome));
 const habLista = d => (d.lista.length ? d.lista : X.hab.lista);          // a lista desse dia; sem ela, a atual
 const habRegistou = v => v === true || v === false;
-const habMarca = d => ({ boas: REFEICOES.filter(([k]) => d[k] === true).length, treinou: d.treinou, todos: d.todos });
+const habContam = d => REFEICOES.filter(([k]) => k !== 'pequeno_almoco' || habRegistou(d[k]));   // o pequeno-almoço é opcional: só conta nos dias em que é registado
+const habGrau = d => { const r = habContam(d); return Math.floor(4 * r.filter(([k]) => d[k] === true).length / r.length); };   // que parte foi boa: 0 a 4, 4 = todas
+const habMarca = d => ({ grau: habGrau(d), treinou: d.treinou, todos: d.todos });
 async function carregarHab() {
   const [cfg, dias] = await Promise.all([
     q(sb.from('hab_config').select('*')),
@@ -1300,14 +1302,14 @@ async function gravarHab(d, lista) {
   return Array.isArray(r) ? r[0] : r;
 }
 async function guardarHab(d) { X.hab.dias[d.dia] = await gravarHab(d, habLista(d)); }
-// Um dia como no widget: verde = refeições boas (mais forte com mais refeições), laranja = treinei, os dois = cortado na diagonal, risca azul = todos os suplementos
+// Um dia como no widget: verde = refeições boas (cheio quando foram todas), laranja = treinei, os dois = cortado na diagonal, risca azul = todos os suplementos
 function svgEl(tag, at) { const e = document.createElementNS(SVGNS, tag); Object.keys(at).forEach(k => e.setAttribute(k, at[k])); return e; }
 function pecasHab(marca, x, y, c, futuro) {
-  const n = v => Math.round(v * 100) / 100, g = c * 0.08, out = [], verde = { class: 'hb-comi', 'fill-opacity': [0, 0.3, 0.5, 0.75, 1][marca.boas] };
-  if (marca.boas && marca.treinou) {
+  const n = v => Math.round(v * 100) / 100, g = c * 0.08, out = [], verde = { class: 'hb-comi', 'fill-opacity': [0, 0.3, 0.5, 0.75, 1][marca.grau] };
+  if (marca.grau && marca.treinou) {
     out.push(svgEl('polygon', Object.assign({ points: [[x, y + g], [x, y + c], [x + c - g, y + c]].map(p => p.map(n).join()).join(' ') }, verde)),
       svgEl('polygon', { class: 'hb-treino', points: [[x + g, y], [x + c, y], [x + c, y + c - g]].map(p => p.map(n).join()).join(' ') }));
-  } else out.push(svgEl('rect', Object.assign({ x: n(x), y: n(y), width: n(c), height: n(c) }, marca.boas ? verde : { class: marca.treinou ? 'hb-treino' : futuro ? 'hb-fut' : 'hb-vazio' })));
+  } else out.push(svgEl('rect', Object.assign({ x: n(x), y: n(y), width: n(c), height: n(c) }, marca.grau ? verde : { class: marca.treinou ? 'hb-treino' : futuro ? 'hb-fut' : 'hb-vazio' })));
   if (marca.todos) { const i = c * 0.11; out.push(svgEl('line', { class: 'hb-supl', x1: n(x + i), y1: n(y + i), x2: n(x + c - i), y2: n(y + c - i), 'stroke-width': n(c * 0.3) })); }
   return out;
 }
@@ -1320,14 +1322,14 @@ function contasHab(dias) {
 }
 const nDias = n => n + (n === 1 ? ' dia' : ' dias');
 const pctBem = r => (r.bem + r.mal ? Math.round(r.bem / (r.bem + r.mal) * 100) : null);
-// Os últimos 30 dias, refeição a refeição, e qual é a mais fraca (só com 5 registos ou mais em cada uma)
+// Os últimos 30 dias, refeição a refeição, e qual é a mais fraca (só com 5 registos ou mais em cada uma; o pequeno-almoço entra se os tiver)
 function refeicoesHab() {
   const dias = [], x = new Date(); for (let i = 0; i < 30; i++) { dias.push(iso(x)); x.setDate(x.getDate() - 1); }
-  const c = contasHab(dias).ref, com = REFEICOES.map(([k, nome]) => ({ nome, r: c[k], p: pctBem(c[k]) })), prontas = com.filter(m => m.r.bem + m.r.mal >= 5);
-  let diz = 'Com 5 registos em cada refeição, digo-te qual é a mais fraca.';
-  if (prontas.length === REFEICOES.length) {
+  const c = contasHab(dias).ref, com = REFEICOES.map(([k, nome]) => ({ k, nome, r: c[k], p: pctBem(c[k]) })), prontas = com.filter(m => m.r.bem + m.r.mal >= 5);
+  let diz = 'Com 5 registos de almoço, lanche e jantar, digo-te qual é o mais fraco.';
+  if (com.every(m => m.k === 'pequeno_almoco' || prontas.includes(m))) {
     const ord = prontas.slice().sort((a, b) => a.p - b.p), pior = ord[0], melhor = ord[ord.length - 1];
-    diz = melhor.p - pior.p < 10 ? 'As quatro refeições andam ao mesmo nível.' : 'Ponto fraco: ' + pior.nome.toLowerCase() + ', ' + pior.p + '% bem. O melhor é o ' + melhor.nome.toLowerCase() + ', ' + melhor.p + '%.';
+    diz = melhor.p - pior.p < 10 ? 'As refeições andam ao mesmo nível.' : 'Ponto fraco: ' + pior.nome.toLowerCase() + ', ' + pior.p + '% bem. O melhor é o ' + melhor.nome.toLowerCase() + ', ' + melhor.p + '%.';
   }
   return h('div', { class: 'cartao hb-cartao' }, h('p', { class: 'hb-diz', text: diz }), com.map(m => h('div', { class: 'hb-ref' },
     h('div', { class: 'hb-ref-t' }, h('span', { class: 'rtitle', text: m.nome }), h('span', { class: 'num', text: m.p === null ? 'Sem registos' : m.p + '% bem' })),
@@ -1391,7 +1393,7 @@ function viewHabitos() {
   const seg = new Date(); seg.setDate(seg.getDate() - (seg.getDay() + 6) % 7);
   const semana = []; for (let i = 0; i < 7; i++) { semana.push(iso(seg)); seg.setDate(seg.getDate() + 1); }
   const amostra = m => { const s = svgEl('svg', { viewBox: '0 0 10 10', 'aria-hidden': 'true' }); pecasHab(m, 0, 0, 10, false).forEach(e => s.append(e)); return s; };
-  const legenda = [[[1, 2, 3, 4].map(boas => ({ boas })), '1 a 4 refeições boas'], [[{ boas: 0, treinou: true }], 'Treinei'], [[{ boas: 4, treinou: true }], 'Comi bem e treinei'], [[{ boas: 0, todos: true }], 'Todos os suplementos']].map(([ms, t]) => h('li', null, ms.map(amostra), t));
+  const legenda = [[[1, 2, 3, 4].map(grau => ({ grau })), 'De algumas a todas as refeições boas'], [[{ grau: 0, treinou: true }], 'Treinei'], [[{ grau: 4, treinou: true }], 'Comi bem e treinei'], [[{ grau: 0, todos: true }], 'Todos os suplementos']].map(([ms, t]) => h('li', null, ms.map(amostra), t));
   return [
     h('h2', { class: 'xl-titulo', text: 'Hoje, ' + Number(hoje.slice(8)) + ' de ' + mesMin(mesAtual()).replace(/ \d+$/, '') }),
     h('div', { class: 'hb-lista' }, group(linhasHab(d, marcarHoje))),
@@ -1421,7 +1423,7 @@ function abrirDiaHab(dia) {
 }
 function resumoHab() {
   if (!X.hab) return { linha: 'A carregar…', estado: null };
-  const d = habDia(hojeISO()), L = habLista(d), feitos = REFEICOES.filter(([k]) => habRegistou(d[k])).length + (d.treinou ? 1 : 0) + L.filter(x => habTomou(d, x)).length, total = REFEICOES.length + 1 + L.length;
+  const d = habDia(hojeISO()), L = habLista(d), feitos = REFEICOES.filter(([k]) => habRegistou(d[k])).length + (d.treinou ? 1 : 0) + L.filter(x => habTomou(d, x)).length, total = habContam(d).length + 1 + L.length;
   return { linha: 'Hoje: ' + feitos + ' de ' + total, estado: feitos === total ? 'Dia registado' : null, ok: true };
 }
 

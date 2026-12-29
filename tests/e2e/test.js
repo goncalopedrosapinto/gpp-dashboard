@@ -672,7 +672,7 @@ function ferramentas(page, quem) {
   await page.waitForSelector('.hb-linha:has-text("Ómega 3")');
   check((await page.$$('.hb-linha[aria-checked="true"]')).length === 4 && (await page.$$('.hb-bm [aria-pressed="true"]')).length === 4 && (await page.$$eval('.hb-refeicao .rtitle', x => x.map(e => e.textContent).join())) === 'Pequeno-almoço,Almoço,Lanche,Jantar' && await page.$('[aria-label="Jantar: mal"][aria-pressed="true"]') !== null, 'envio do widget: hoje aparece com pequeno-almoço, almoço e lanche bem, jantar mal');
   check((await page.$$eval('.hb-ano polygon', x => x[2].getAttribute('fill-opacity'))) === '0.75', 'ano: o verde diz quantas refeições boas');
-  check(await G.tem('Com 5 registos em cada refeição') && await G.tem('2 bem, 0 mal') && await G.tem('0 bem, 2 mal'), 'refeições: contagens, e sem veredicto com poucos registos');
+  check(await G.tem('Com 5 registos de almoço, lanche e jantar') && await G.tem('2 bem, 0 mal') && await G.tem('0 bem, 2 mal'), 'refeições: contagens, e sem veredicto com poucos registos');
   check((await page.$$('.hb-ano polygon')).length === 4 && (await page.$$('.hb-ano line')).length === 1, 'ano: os dois dias partidos em verde e laranja, hoje com a risca azul');
   check(/2$/.test((await page.textContent('.kpi:has-text("Treinos")')).trim()) && await G.tem('Último envio'), 'totais do ano: 2 treinos');
   await page.click('.hb-linha:has-text("Magnésio")');
@@ -701,11 +701,18 @@ function ferramentas(page, quem) {
   await page.click('[aria-label="Mês anterior"]'); await page.waitForTimeout(100);
   check((await page.$$('.hb-dia')).length >= 28 && await page.$('.hb-dia.hoje') === null, 'mês anterior no calendário');
   // 12 dias de histórico: o jantar é o ponto fraco
-  await bd(`insert into hab_dias (owner, dia, pequeno_almoco, almoco, lanche, jantar, treinou) select $1, d::date, extract(day from d)::int % 3 <> 0, extract(day from d)::int % 5 <> 0, extract(day from d)::int % 2 = 0, extract(day from d)::int % 4 = 0, extract(day from d)::int % 3 = 0
+  await bd(`insert into hab_dias (owner, dia, almoco, lanche, jantar, treinou) select $1, d::date, extract(day from d)::int % 5 <> 0, extract(day from d)::int % 2 = 0, extract(day from d)::int % 4 = 0, extract(day from d)::int % 3 = 0
     from generate_series($2::date - 13, $2::date - 2, interval '1 day') d where d >= date '2026-01-01' on conflict do nothing`, [USER.id, hoje]);
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.waitForFunction(() => /Ponto fraco: jantar/.test(document.body.textContent));
   check(await G.tem('O melhor é o almoço'), 'refeições: diz qual é a mais fraca e a melhor');
+  // o pequeno-almoço é opcional: 1 a 5 de janeiro, sem treino
+  for (const [n, pa, al, la, ja] of [[1, null, true, true, true], [2, false, true, true, true], [3, true, true, true, true], [4, null, true, true, false], [5, true, null, null, null]])
+    await bd('insert into hab_dias (owner, dia, pequeno_almoco, almoco, lanche, jantar) values ($1, $2, $3, $4, $5, $6) on conflict (owner, dia) do update set pequeno_almoco = excluded.pequeno_almoco, almoco = excluded.almoco, lanche = excluded.lanche, jantar = excluded.jantar, treinou = false', [USER.id, anoA + '-01-0' + n, pa, al, la, ja]);
+  while (!(await page.$eval('[aria-label="Mês seguinte"]', b => b.disabled))) await page.click('[aria-label="Mês seguinte"]');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction(() => document.querySelector('.hb-ano rect[x="0"][y="0"][fill-opacity]'));
+  check((await page.$$eval('.hb-ano rect[y="0"][fill-opacity]', x => x.slice(0, 5).map(e => e.getAttribute('fill-opacity')).join())) === '1,0.75,1,0.5,0.3', 'pequeno-almoço opcional: três boas sem ele = verde cheio; registado como mau, já não');
   await G.shot('19-habitos-refeicoes');
   await page.emulateMedia({ colorScheme: 'dark' }); await G.auditar('hábitos escuro'); await G.shot('17-habitos-escuro'); await page.emulateMedia({ colorScheme: 'light' });
   await inicio();
