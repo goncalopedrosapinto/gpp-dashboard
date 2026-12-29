@@ -824,4 +824,48 @@ do $$ begin
 end $$;
 reset role;
 
+\echo '--- T25: refeições separadas ---'
+delete from hab_dias;
+do $$ declare r jsonb; d hab_dias; t0 double precision := extract(epoch from now()) * 1000; begin
+  -- bem, por registar, mal
+  r := hab_sincronizar(jsonb_build_object('dias', jsonb_build_array(jsonb_build_object('d', hoje_lisboa(), 'e', t0 - 60000, 'al', true, 'la', null, 'ja', false, 't', true, 's', '[]'::jsonb, 'l', jsonb_build_array('Creatina')))));
+  select * into d from hab_dias;
+  if d.almoco is distinct from true or d.lanche is not null or d.jantar is distinct from false or d.comeu or not d.treinou then raise exception 'T25 falhou: três estados'; end if;
+  if r->'dias'->0->>1 <> '2' or r->'dias'->0->>3 <> '33' then raise exception 'T25 falhou: resposta %', r; end if;
+  -- só uma refeição má também conta como dia registado
+  r := hab_sincronizar(jsonb_build_object('dias', jsonb_build_array(jsonb_build_object('d', hoje_lisboa() - 1, 'e', t0, 'al', null, 'la', null, 'ja', false))));
+  if jsonb_array_length(r->'dias') <> 2 then raise exception 'T25 falhou: dia só com uma refeição má'; end if;
+  -- o widget anterior não apaga as refeições
+  r := hab_sincronizar(jsonb_build_object('dias', jsonb_build_array(jsonb_build_object('d', hoje_lisboa(), 'e', t0, 'c', false, 't', false, 's', jsonb_build_array('Creatina'), 'l', jsonb_build_array('Creatina')))));
+  select * into d from hab_dias where dia = hoje_lisboa();
+  if d.almoco is distinct from true or d.jantar is distinct from false or d.treinou or not d.todos then raise exception 'T25 falhou: widget anterior'; end if;
+end $$;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ declare d hab_dias; begin
+  delete from hab_dias;
+  d := hab_guardar(p_dia => hoje_lisboa(), p_almoco => true, p_lanche => true, p_jantar => true, p_treinou => false, p_tomados => '{}', p_lista => '{}');
+  if not d.comeu then raise exception 'T25 falhou: resumo com as três boas'; end if;
+  d := hab_guardar(p_dia => hoje_lisboa(), p_almoco => true, p_lanche => null, p_jantar => true, p_treinou => false, p_tomados => '{}', p_lista => '{}');
+  if d.comeu or d.lanche is not null then raise exception 'T25 falhou: voltar a por registar'; end if;
+  d := hab_guardar(p_dia => hoje_lisboa(), p_comeu => false, p_treinou => true, p_tomados => '{}', p_lista => '{}');   -- app anterior
+  if d.almoco is distinct from true or not d.treinou then raise exception 'T25 falhou: app anterior apagou refeições'; end if;
+  begin perform hab_guardar(hoje_lisboa() + 1, true, true, true, false, '{}', '{}'); raise exception 'T25 falhou: dia futuro';
+  exception when invalid_parameter_value then null; end;
+end $$;
+reset role;
+set role anon;
+do $$ begin
+  begin perform hab_guardar(hoje_lisboa(), true, true, true, true, '{}'::text[], '{}'::text[]); raise exception 'T25 falhou: anon guardou'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+-- dias antigos com a marca única: as três refeições boas (repetir a migração não estraga nada)
+delete from hab_dias;
+insert into hab_dias (owner, dia, comeu) values ('11111111-1111-1111-1111-111111111111', hoje_lisboa(), true);
+\i supabase/migrations/20261229_v7_3_refeicoes.sql
+do $$ begin
+  if not exists (select 1 from hab_dias where almoco and lanche and jantar) then raise exception 'T25 falhou: marca única'; end if;
+  raise notice 'refeicoes: OK';
+end $$;
+
 \echo 'TODOS OS TESTES PASSARAM'

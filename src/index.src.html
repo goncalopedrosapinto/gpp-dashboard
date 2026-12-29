@@ -733,8 +733,8 @@ ul.dc-dias > li + li::before{content:"";position:absolute;left:78px;right:18px;t
 .kv.quebra{white-space:normal;font-size:16px;line-height:1.25}
 .linkbtn{border:0;background:none;padding:0;color:var(--link);font:inherit;text-decoration:underline;cursor:pointer}
 /* v7.2 Hábitos: as cores do widget «Ano em Quadradinhos» */
-:root{--hb-comi:#2dbe6c;--hb-treino:#ff8a1f;--hb-supl:#2563eb;--hb-vazio:#d5d8d7;--hb-fut:#eceeed}
-@media (prefers-color-scheme: dark){:root{--hb-comi:#35c274;--hb-treino:#ff9a3d;--hb-vazio:#454b4e;--hb-fut:#2d3235}}
+:root{--hb-mal:#c9333b;--hb-comi:#2dbe6c;--hb-treino:#ff8a1f;--hb-supl:#2563eb;--hb-vazio:#d5d8d7;--hb-fut:#eceeed}
+@media (prefers-color-scheme: dark){:root{--hb-mal:#f0686e;--hb-comi:#35c274;--hb-treino:#ff9a3d;--hb-vazio:#454b4e;--hb-fut:#2d3235}}
 .hb-comi{fill:var(--hb-comi)} .hb-treino{fill:var(--hb-treino)} .hb-vazio{fill:var(--hb-vazio)} .hb-fut{fill:var(--hb-fut)}
 .hb-supl{stroke:var(--hb-supl);fill:none}
 .hb-hoje{fill:none;stroke:var(--text);stroke-width:1.2}
@@ -746,6 +746,18 @@ ul.dc-dias > li + li::before{content:"";position:absolute;left:78px;right:18px;t
 .hb-lista{margin-top:12px}
 .hb-linha .visto{pointer-events:none}
 .hb-linha + .hb-linha{border-top:1px solid var(--line)}
+.hb-refeicao{gap:12px}
+.hb-bm{display:inline-flex;gap:8px;flex:none}
+.hb-bm button{min-width:64px;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:var(--r-ctl);background:none;color:var(--text);font:inherit;font-size:15px;font-weight:600}
+.hb-bm .bem[aria-pressed="true"]{background:var(--hb-comi);border-color:var(--hb-comi);color:#08210f}
+.hb-bm .mal[aria-pressed="true"]{background:#c9333b;border-color:#c9333b;color:#fff}
+.hb-diz{margin:0 0 14px;font-weight:600}
+.hb-ref + .hb-ref{margin-top:14px}
+.hb-ref-t{display:flex;justify-content:space-between;gap:12px}
+.hb-ref-n{font-size:13.5px;color:var(--muted)}
+.hb-barra{display:flex;gap:2px;height:10px;margin:6px 0 4px;background:var(--hb-fut)}
+.hb-barra i{flex:0 0 0;min-width:0}
+.hb-barra .bem{background:var(--hb-comi)} .hb-barra .mal{background:var(--hb-mal)}
 .hb-nav{display:flex;align-items:center;justify-content:space-between;margin-top:18px}
 .hb-nav .xl-titulo{margin:0}
 .hb-nav button{width:44px;height:44px;border:0;border-radius:var(--r-ctl);background:none;color:var(--text);font:inherit;font-size:26px;line-height:1}

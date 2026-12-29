@@ -733,8 +733,8 @@ ul.dc-dias > li + li::before{content:"";position:absolute;left:78px;right:18px;t
 .kv.quebra{white-space:normal;font-size:16px;line-height:1.25}
 .linkbtn{border:0;background:none;padding:0;color:var(--link);font:inherit;text-decoration:underline;cursor:pointer}
 /* v7.2 Hábitos: as cores do widget «Ano em Quadradinhos» */
-:root{--hb-comi:#2dbe6c;--hb-treino:#ff8a1f;--hb-supl:#2563eb;--hb-vazio:#d5d8d7;--hb-fut:#eceeed}
-@media (prefers-color-scheme: dark){:root{--hb-comi:#35c274;--hb-treino:#ff9a3d;--hb-vazio:#454b4e;--hb-fut:#2d3235}}
+:root{--hb-mal:#c9333b;--hb-comi:#2dbe6c;--hb-treino:#ff8a1f;--hb-supl:#2563eb;--hb-vazio:#d5d8d7;--hb-fut:#eceeed}
+@media (prefers-color-scheme: dark){:root{--hb-mal:#f0686e;--hb-comi:#35c274;--hb-treino:#ff9a3d;--hb-vazio:#454b4e;--hb-fut:#2d3235}}
 .hb-comi{fill:var(--hb-comi)} .hb-treino{fill:var(--hb-treino)} .hb-vazio{fill:var(--hb-vazio)} .hb-fut{fill:var(--hb-fut)}
 .hb-supl{stroke:var(--hb-supl);fill:none}
 .hb-hoje{fill:none;stroke:var(--text);stroke-width:1.2}
@@ -746,6 +746,18 @@ ul.dc-dias > li + li::before{content:"";position:absolute;left:78px;right:18px;t
 .hb-lista{margin-top:12px}
 .hb-linha .visto{pointer-events:none}
 .hb-linha + .hb-linha{border-top:1px solid var(--line)}
+.hb-refeicao{gap:12px}
+.hb-bm{display:inline-flex;gap:8px;flex:none}
+.hb-bm button{min-width:64px;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:var(--r-ctl);background:none;color:var(--text);font:inherit;font-size:15px;font-weight:600}
+.hb-bm .bem[aria-pressed="true"]{background:var(--hb-comi);border-color:var(--hb-comi);color:#08210f}
+.hb-bm .mal[aria-pressed="true"]{background:#c9333b;border-color:#c9333b;color:#fff}
+.hb-diz{margin:0 0 14px;font-weight:600}
+.hb-ref + .hb-ref{margin-top:14px}
+.hb-ref-t{display:flex;justify-content:space-between;gap:12px}
+.hb-ref-n{font-size:13.5px;color:var(--muted)}
+.hb-barra{display:flex;gap:2px;height:10px;margin:6px 0 4px;background:var(--hb-fut)}
+.hb-barra i{flex:0 0 0;min-width:0}
+.hb-barra .bem{background:var(--hb-comi)} .hb-barra .mal{background:var(--hb-mal)}
 .hb-nav{display:flex;align-items:center;justify-content:space-between;margin-top:18px}
 .hb-nav .xl-titulo{margin:0}
 .hb-nav button{width:44px;height:44px;border:0;border-radius:var(--r-ctl);background:none;color:var(--text);font:inherit;font-size:26px;line-height:1}
@@ -771,7 +783,7 @@ ul.dc-dias > li + li::before{content:"";position:absolute;left:78px;right:18px;t
 // ===================== Configura\u00e7\u00e3o =====================
 const SUPABASE_URL = 'https://klmjdjhvsxvopctgmhyu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_L3QfJtwa_wYBCsHN4uzgXQ_rcp52nL8';
-const VERSAO = 'v7.2 \u00b7 dez 2026';
+const VERSAO = 'v7.3 \u00b7 dez 2026';
 const app = document.getElementById('app');
 if (!window.supabase || !window.supabase.createClient) {
   app.textContent = 'N\u00e3o foi poss\u00edvel carregar a liga\u00e7\u00e3o ao servidor. Verifica a internet e abre outra vez.';
@@ -2041,51 +2053,70 @@ function resumoNotas() {
   return { linha: X.notas.length + (X.notas.length === 1 ? ' nota' : ' notas'), estado: null };
 }
 
-// ---------- H\u00e1bitos (v7.2) ----------
-// Um registo por dia: comi bem, treinei e suplementos. As marcas v\u00eam do widget \u00abAno em Quadradinhos\u00bb do iPhone
+// ---------- H\u00e1bitos (v7.3) ----------
+// Um registo por dia: cada refei\u00e7\u00e3o (bem, mal ou por registar), treinei e suplementos. As marcas v\u00eam do widget \u00abAno em Quadradinhos\u00bb do iPhone
 // (hab_sincronizar) e qualquer dia se corrige aqui (hab_guardar). Num dia mudado nos dois lados fica a altera\u00e7\u00e3o mais recente.
 let habMes = null;   // m\u00eas \u00e0 vista ('AAAA-MM-01')
-const habVazio = dia => ({ dia, comeu: false, treinou: false, tomados: [], lista: [], todos: false });
+const REFEICOES = [['almoco', 'Almo\u00e7o'], ['lanche', 'Lanche'], ['jantar', 'Jantar']];   // true = bem, false = mal, null = por registar
+const habVazio = dia => ({ dia, almoco: null, lanche: null, jantar: null, comeu: false, treinou: false, tomados: [], lista: [], todos: false });
 const habDia = dia => X.hab.dias[dia] || habVazio(dia);
 const habIgual = (a, b) => { const f = t => t.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, ''); return f(a) === f(b); };
 const habTomou = (d, nome) => d.tomados.some(t => habIgual(t, nome));
 const habLista = d => (d.lista.length ? d.lista : X.hab.lista);          // a lista desse dia; sem ela, a atual
-const habMarca = d => (d.comeu ? 1 : 0) + (d.treinou ? 2 : 0) + (d.todos ? 4 : 0);
+const habRegistou = v => v === true || v === false;
+const habMarca = d => ({ boas: REFEICOES.filter(([k]) => d[k] === true).length, treinou: d.treinou, todos: d.todos });
 async function carregarHab() {
   const [cfg, dias] = await Promise.all([
     q(sb.from('hab_config').select('*')),
     q(sb.from('hab_dias').select('*').gte('dia', (new Date().getFullYear() - 1) + '-01-01').order('dia'))   // este ano e o anterior
   ]);
   const o = {};
-  (dias || []).forEach(d => { o[d.dia] = d; });
+  (dias || []).forEach(d => { if (d.comeu && !REFEICOES.some(([k]) => habRegistou(d[k]))) d.almoco = d.lanche = d.jantar = true; o[d.dia] = d; });   // \u00abcomi bem\u00bb do widget anterior
   return { dias: o, lista: cfg && cfg[0] ? cfg[0].lista : [], widgetEm: cfg && cfg[0] ? cfg[0].widget_em : null };
 }
-async function guardarHab(d) {
-  const r = await q(sb.rpc('hab_guardar', { p_dia: d.dia, p_comeu: d.comeu, p_treinou: d.treinou, p_tomados: d.tomados, p_lista: habLista(d) }));
-  X.hab.dias[d.dia] = Array.isArray(r) ? r[0] : r;
+async function gravarHab(d, lista) {
+  const r = await q(sb.rpc('hab_guardar', { p_dia: d.dia, p_almoco: d.almoco, p_lanche: d.lanche, p_jantar: d.jantar, p_treinou: d.treinou, p_tomados: d.tomados, p_lista: lista }));
+  return Array.isArray(r) ? r[0] : r;
 }
-// Um dia como no widget: verde = comi bem, laranja = treinei, os dois = cortado na diagonal, risca azul = todos os suplementos
+async function guardarHab(d) { X.hab.dias[d.dia] = await gravarHab(d, habLista(d)); }
+// Um dia como no widget: verde = refei\u00e7\u00f5es boas (mais forte com mais refei\u00e7\u00f5es), laranja = treinei, os dois = cortado na diagonal, risca azul = todos os suplementos
 function svgEl(tag, at) { const e = document.createElementNS(SVGNS, tag); Object.keys(at).forEach(k => e.setAttribute(k, at[k])); return e; }
 function pecasHab(marca, x, y, c, futuro) {
-  const n = v => Math.round(v * 100) / 100, g = c * 0.08, out = [];
-  if ((marca & 3) === 3) {
-    out.push(svgEl('polygon', { class: 'hb-comi', points: [[x, y + g], [x, y + c], [x + c - g, y + c]].map(p => p.map(n).join()).join(' ') }),
+  const n = v => Math.round(v * 100) / 100, g = c * 0.08, out = [], verde = { class: 'hb-comi', 'fill-opacity': [0, 0.4, 0.7, 1][marca.boas] };
+  if (marca.boas && marca.treinou) {
+    out.push(svgEl('polygon', Object.assign({ points: [[x, y + g], [x, y + c], [x + c - g, y + c]].map(p => p.map(n).join()).join(' ') }, verde)),
       svgEl('polygon', { class: 'hb-treino', points: [[x + g, y], [x + c, y], [x + c, y + c - g]].map(p => p.map(n).join()).join(' ') }));
-  } else out.push(svgEl('rect', { class: marca & 1 ? 'hb-comi' : marca & 2 ? 'hb-treino' : futuro ? 'hb-fut' : 'hb-vazio', x: n(x), y: n(y), width: n(c), height: n(c) }));
-  if (marca & 4) { const i = c * 0.11; out.push(svgEl('line', { class: 'hb-supl', x1: n(x + i), y1: n(y + i), x2: n(x + c - i), y2: n(y + c - i), 'stroke-width': n(c * 0.3) })); }
+  } else out.push(svgEl('rect', Object.assign({ x: n(x), y: n(y), width: n(c), height: n(c) }, marca.boas ? verde : { class: marca.treinou ? 'hb-treino' : futuro ? 'hb-fut' : 'hb-vazio' })));
+  if (marca.todos) { const i = c * 0.11; out.push(svgEl('line', { class: 'hb-supl', x1: n(x + i), y1: n(y + i), x2: n(x + c - i), y2: n(y + c - i), 'stroke-width': n(c * 0.3) })); }
   return out;
 }
 function diasDoAno(ano) { const out = []; for (let d = new Date(ano, 0, 1); d.getFullYear() === ano; d.setDate(d.getDate() + 1)) out.push(iso(d)); return out; }
 function contasHab(dias) {
-  const c = { comi: 0, treinos: 0, todos: 0 };
-  dias.forEach(x => { const d = X.hab.dias[x]; if (!d) return; if (d.comeu) c.comi++; if (d.treinou) c.treinos++; if (d.todos) c.todos++; });
+  const c = { bem: 0, mal: 0, treinos: 0, todos: 0, ref: {} };
+  REFEICOES.forEach(([k]) => { c.ref[k] = { bem: 0, mal: 0 }; });
+  dias.forEach(x => { const d = X.hab.dias[x]; if (!d) return; REFEICOES.forEach(([k]) => { if (!habRegistou(d[k])) return; const q1 = d[k] ? 'bem' : 'mal'; c[q1]++; c.ref[k][q1]++; }); if (d.treinou) c.treinos++; if (d.todos) c.todos++; });
   return c;
 }
 const nDias = n => n + (n === 1 ? ' dia' : ' dias');
+const pctBem = r => (r.bem + r.mal ? Math.round(r.bem / (r.bem + r.mal) * 100) : null);
+// Os \u00faltimos 30 dias, refei\u00e7\u00e3o a refei\u00e7\u00e3o, e qual \u00e9 a mais fraca (s\u00f3 com 5 registos ou mais em cada uma)
+function refeicoesHab() {
+  const dias = [], x = new Date(); for (let i = 0; i < 30; i++) { dias.push(iso(x)); x.setDate(x.getDate() - 1); }
+  const c = contasHab(dias).ref, com = REFEICOES.map(([k, nome]) => ({ nome, r: c[k], p: pctBem(c[k]) })), prontas = com.filter(m => m.r.bem + m.r.mal >= 5);
+  let diz = 'Com 5 registos em cada refei\u00e7\u00e3o, digo-te qual \u00e9 a mais fraca.';
+  if (prontas.length === REFEICOES.length) {
+    const ord = prontas.slice().sort((a, b) => a.p - b.p), pior = ord[0], melhor = ord[ord.length - 1];
+    diz = melhor.p - pior.p < 10 ? 'As tr\u00eas refei\u00e7\u00f5es andam ao mesmo n\u00edvel.' : 'Ponto fraco: ' + pior.nome.toLowerCase() + ', ' + pior.p + '% bem. O melhor \u00e9 o ' + melhor.nome.toLowerCase() + ', ' + melhor.p + '%.';
+  }
+  return h('div', { class: 'cartao hb-cartao' }, h('p', { class: 'hb-diz', text: diz }), com.map(m => h('div', { class: 'hb-ref' },
+    h('div', { class: 'hb-ref-t' }, h('span', { class: 'rtitle', text: m.nome }), h('span', { class: 'num', text: m.p === null ? 'Sem registos' : m.p + '% bem' })),
+    h('div', { class: 'hb-barra', 'aria-hidden': 'true' }, m.p === null ? null : [h('i', { class: 'bem', style: 'flex-grow:' + m.r.bem }), h('i', { class: 'mal', style: 'flex-grow:' + m.r.mal })]),
+    m.p === null ? null : h('div', { class: 'hb-ref-n', text: m.r.bem + ' bem, ' + m.r.mal + ' mal' }))));
+}
 function anoHab(ano) {
   const COLS = 25, c = 10, p = 12.5, dias = diasDoAno(ano), hoje = hojeISO(), linhas = Math.ceil(dias.length / COLS), k = contasHab(dias);
   const s = svgEl('svg', { class: 'hb-ano', viewBox: '-1 -1 ' + (COLS * p - 0.5) + ' ' + (linhas * p - 0.5), role: 'img',
-    'aria-label': ano + ': ' + nDias(k.comi) + ' a comer bem, ' + k.treinos + (k.treinos === 1 ? ' treino' : ' treinos') + ', ' + nDias(k.todos) + ' com todos os suplementos' });
+    'aria-label': ano + ': ' + k.bem + (k.bem === 1 ? ' refei\u00e7\u00e3o boa, ' : ' refei\u00e7\u00f5es boas, ') + k.treinos + (k.treinos === 1 ? ' treino' : ' treinos') + ', ' + nDias(k.todos) + ' com todos os suplementos' });
   dias.forEach((d, i) => {
     const x = (i % COLS) * p, y = Math.floor(i / COLS) * p;
     pecasHab(habMarca(habDia(d)), x, y, c, d > hoje).forEach(e => s.append(e));
@@ -2098,7 +2129,7 @@ function mesHab(m) {
   for (let i = 0; i < vazias; i++) cels.push(h('span', { 'aria-hidden': 'true' }));
   for (let i = 1; i <= n; i++) {
     const dia = m.slice(0, 8) + pad2(i), d = habDia(dia), futuro = dia > hoje, L = habLista(d), t = L.filter(x => habTomou(d, x)).length;
-    const diz = [d.comeu && 'comi bem', d.treinou && 'treinei', t && t + ' de ' + L.length + ' suplementos'].filter(Boolean).join(', ') || 'nada marcado';
+    const diz = REFEICOES.map(([k, nome]) => habRegistou(d[k]) && nome.toLowerCase() + (d[k] ? ' bem' : ' mal')).concat([d.treinou && 'treinei', t && t + ' de ' + L.length + ' suplementos']).filter(Boolean).join(', ') || 'nada marcado';
     const s = svgEl('svg', { viewBox: '0 0 10 10', 'aria-hidden': 'true' });
     pecasHab(habMarca(d), 0, 0, 10, futuro).forEach(e => s.append(e));
     cels.push(h('button', { type: 'button', class: 'hb-dia' + (dia === hoje ? ' hoje' : ''), disabled: futuro, 'aria-current': dia === hoje ? 'date' : null,
@@ -2111,10 +2142,15 @@ function linhaHab(rotulo, feito, mudar) {
   return h('button', { type: 'button', class: 'lrow hb-linha', role: 'checkbox', 'aria-checked': String(feito), onclick: mudar },
     h('span', { class: 'visto' + (feito ? ' on' : ''), 'aria-hidden': 'true' }, feito ? icon(ICONS.visto) : null), h('span', { class: 'rmain rtitle', text: rotulo }));
 }
+// Uma refei\u00e7\u00e3o: bem ou mal; tocar outra vez no mesmo volta a \u00abpor registar\u00bb
+function linhaRefeicao(d, k, nome, mudou) {
+  const b = (valor, texto) => h('button', { type: 'button', class: valor ? 'bem' : 'mal', 'aria-pressed': String(d[k] === valor), 'aria-label': nome + ': ' + texto.toLowerCase(), onclick: () => mudou(Object.assign({}, d, { [k]: d[k] === valor ? null : valor })) }, texto);
+  return h('div', { class: 'lrow hb-linha hb-refeicao' }, h('span', { class: 'rmain rtitle', text: nome }), h('span', { class: 'hb-bm' }, b(true, 'Bem'), b(false, 'Mal')));
+}
 function linhasHab(d, mudou) {
   const troca = nome => { const tinha = habTomou(d, nome); return Object.assign({}, d, { tomados: tinha ? d.tomados.filter(t => !habIgual(t, nome)) : d.tomados.concat(nome) }); };
-  return [linhaHab('Comi bem', d.comeu, () => mudou(Object.assign({}, d, { comeu: !d.comeu }))), linhaHab('Treinei', d.treinou, () => mudou(Object.assign({}, d, { treinou: !d.treinou })))]
-    .concat(habLista(d).map(nome => linhaHab(nome, habTomou(d, nome), () => mudou(troca(nome)))));
+  return REFEICOES.map(([k, nome]) => linhaRefeicao(d, k, nome, mudou)).concat([linhaHab('Treinei', d.treinou, () => mudou(Object.assign({}, d, { treinou: !d.treinou })))],
+    habLista(d).map(nome => linhaHab(nome, habTomou(d, nome), () => mudou(troca(nome)))));
 }
 let habAGuardar = Promise.resolve();
 function marcarHoje(d) {   // mostra logo; se n\u00e3o gravar, volta atr\u00e1s
@@ -2122,7 +2158,7 @@ function marcarHoje(d) {   // mostra logo; se n\u00e3o gravar, volta atr\u00e1s
   const novo = X.hab.dias[d.dia] = Object.assign({}, d, { lista: L, todos: L.length > 0 && L.every(x => habTomou(d, x)) });
   render();
   habAGuardar = habAGuardar.then(async () => {
-    try { const r = await q(sb.rpc('hab_guardar', { p_dia: novo.dia, p_comeu: novo.comeu, p_treinou: novo.treinou, p_tomados: novo.tomados, p_lista: L })); if (X.hab.dias[d.dia] === novo) X.hab.dias[d.dia] = Array.isArray(r) ? r[0] : r; }
+    try { const r = await gravarHab(novo, L); if (X.hab.dias[d.dia] === novo) X.hab.dias[d.dia] = r; }
     catch (e) { if (X.hab.dias[d.dia] === novo) { if (antes) X.hab.dias[d.dia] = antes; else delete X.hab.dias[d.dia]; render(); } erro(e); }
   });
 }
@@ -2133,11 +2169,13 @@ function viewHabitos() {
   const hoje = hojeISO(), d = habDia(hoje), ano = Number(habMes.slice(0, 4)), k = contasHab(diasDoAno(ano)), minimo = (new Date().getFullYear() - 1) + '-01-01';
   const seg = new Date(); seg.setDate(seg.getDate() - (seg.getDay() + 6) % 7);
   const semana = []; for (let i = 0; i < 7; i++) { semana.push(iso(seg)); seg.setDate(seg.getDate() + 1); }
-  const legenda = [[1, 'Comi bem'], [2, 'Treinei'], [3, 'Os dois'], [4, 'Todos os suplementos']].map(([m, t]) => { const s = svgEl('svg', { viewBox: '0 0 10 10', 'aria-hidden': 'true' }); pecasHab(m, 0, 0, 10, false).forEach(e => s.append(e)); return h('li', null, s, t); });
+  const amostra = m => { const s = svgEl('svg', { viewBox: '0 0 10 10', 'aria-hidden': 'true' }); pecasHab(m, 0, 0, 10, false).forEach(e => s.append(e)); return s; };
+  const legenda = [[[1, 2, 3].map(boas => ({ boas })), '1, 2 ou 3 refei\u00e7\u00f5es boas'], [[{ boas: 0, treinou: true }], 'Treinei'], [[{ boas: 3, treinou: true }], 'Comi bem e treinei'], [[{ boas: 0, todos: true }], 'Todos os suplementos']].map(([ms, t]) => h('li', null, ms.map(amostra), t));
   return [
     h('h2', { class: 'xl-titulo', text: 'Hoje, ' + Number(hoje.slice(8)) + ' de ' + mesMin(mesAtual()).replace(/ \d+$/, '') }),
     h('div', { class: 'hb-lista' }, group(linhasHab(d, marcarHoje))),
     X.hab.lista.length ? null : hint('A lista de suplementos aparece depois do primeiro \u00abGuardar\u00bb no widget.'),
+    h('h2', { class: 'xl-titulo sub', text: 'As refei\u00e7\u00f5es, \u00faltimos 30 dias' }), refeicoesHab(),
     h('h2', { class: 'xl-titulo sub', text: 'O ano de ' + ano }),
     h('div', { class: 'cartao hb-cartao' }, anoHab(ano), h('ul', { class: 'hb-legenda', role: 'list' }, legenda)),
     h('div', { class: 'hb-nav' },
@@ -2147,22 +2185,23 @@ function viewHabitos() {
     h('div', { class: 'cartao hb-cartao' }, mesHab(habMes)),
     hint('Toca num dia para o corrigir.'),
     h('h3', { class: 'xl-titulo sub', text: 'Totais de ' + ano }), h('div', { class: 'kpis largo' },
-      kpi('A comer bem', nDias(k.comi)), kpi('Treinos', String(k.treinos)), kpi('Todos os suplementos', nDias(k.todos)), kpi('Treinos esta semana', String(contasHab(semana).treinos))),
+      kpi('Refei\u00e7\u00f5es boas', pctBem(k) === null ? '\u2013' : pctBem(k) + '%'), kpi('Treinos', String(k.treinos)), kpi('Todos os suplementos', nDias(k.todos)), kpi('Treinos esta semana', String(contasHab(semana).treinos))),
     hint('As marcas do widget chegam aqui quando carregas em \u00abGuardar\u00bb no widget. ' + (X.hab.widgetEm ? '\u00daltimo envio: ' + new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(X.hab.widgetEm)) + '.' : 'Ainda n\u00e3o houve nenhum envio.'), 'peq')
   ].filter(Boolean);
 }
 function abrirDiaHab(dia) {
   let d = Object.assign({}, habDia(dia));
   const caixa = h('div', { class: 'group' });
-  const desenhar = foco => { caixa.replaceChildren(...linhasHab(d, novo => { const i = Array.prototype.indexOf.call(caixa.children, document.activeElement); d = novo; desenhar(i); })); if (foco >= 0 && caixa.children[foco]) caixa.children[foco].focus(); };
+  const botoes = () => Array.from(caixa.querySelectorAll('button'));
+  const desenhar = foco => { caixa.replaceChildren(...linhasHab(d, novo => { const i = botoes().indexOf(document.activeElement); d = novo; desenhar(i); })); const b = botoes()[foco]; if (b) b.focus(); };
   desenhar(-1);
   const dt = new Date(Number(dia.slice(0, 4)), Number(dia.slice(5, 7)) - 1, Number(dia.slice(8)));
-  sheet(cap(new Intl.DateTimeFormat('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' }).format(dt)), [caixa], async () => { await guardarHab(d); render(); toast('Dia guardado'); });
+  sheet(cap(new Intl.DateTimeFormat('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' }).format(dt).replace('-feira', '')), [caixa], async () => { await guardarHab(d); render(); toast('Dia guardado'); });
 }
 function resumoHab() {
   if (!X.hab) return { linha: 'A carregar\u2026', estado: null };
-  const d = habDia(hojeISO()), L = habLista(d), feitos = (d.comeu ? 1 : 0) + (d.treinou ? 1 : 0) + L.filter(x => habTomou(d, x)).length, total = 2 + L.length;
-  return { linha: 'Hoje: ' + feitos + ' de ' + total, estado: feitos === total ? 'Dia completo' : null, ok: true };
+  const d = habDia(hojeISO()), L = habLista(d), feitos = REFEICOES.filter(([k]) => habRegistou(d[k])).length + (d.treinou ? 1 : 0) + L.filter(x => habTomou(d, x)).length, total = REFEICOES.length + 1 + L.length;
+  return { linha: 'Hoje: ' + feitos + ' de ' + total, estado: feitos === total ? 'Dia registado' : null, ok: true };
 }
 
 // ---------- Lista de compras ----------
