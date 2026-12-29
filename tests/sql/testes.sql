@@ -845,7 +845,7 @@ set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
 do $$ declare d hab_dias; begin
   delete from hab_dias;
   d := hab_guardar(p_dia => hoje_lisboa(), p_almoco => true, p_lanche => true, p_jantar => true, p_treinou => false, p_tomados => '{}', p_lista => '{}');
-  if not d.comeu then raise exception 'T25 falhou: resumo com as três boas'; end if;
+  if d.comeu or d.jantar is distinct from true or d.pequeno_almoco is not null then raise exception 'T25 falhou: três boas, pequeno-almoço por registar'; end if;
   d := hab_guardar(p_dia => hoje_lisboa(), p_almoco => true, p_lanche => null, p_jantar => true, p_treinou => false, p_tomados => '{}', p_lista => '{}');
   if d.comeu or d.lanche is not null then raise exception 'T25 falhou: voltar a por registar'; end if;
   d := hab_guardar(p_dia => hoje_lisboa(), p_comeu => false, p_treinou => true, p_tomados => '{}', p_lista => '{}');   -- app anterior
@@ -867,5 +867,57 @@ do $$ begin
   if not exists (select 1 from hab_dias where almoco and lanche and jantar) then raise exception 'T25 falhou: marca única'; end if;
   raise notice 'refeicoes: OK';
 end $$;
+
+\echo '--- T26: pequeno-almoço ---'
+\i supabase/migrations/20261229_v7_4_pequeno_almoco.sql
+delete from hab_dias;
+do $$ declare r jsonb; d hab_dias; t0 double precision := extract(epoch from now()) * 1000; begin
+  r := hab_sincronizar(jsonb_build_object('dias', jsonb_build_array(jsonb_build_object('d', hoje_lisboa(), 'e', t0 - 60000, 'pa', false, 'al', true, 'la', null, 'ja', false, 't', true))));
+  select * into d from hab_dias;
+  if d.pequeno_almoco is distinct from false or d.almoco is distinct from true or d.lanche is not null or d.comeu then raise exception 'T26 falhou: guardar'; end if;
+  if r->'dias'->0->>1 <> '2' or r->'dias'->0->>3 <> '161' then raise exception 'T26 falhou: resposta %', r; end if;   -- 1 + 32 + 128
+  -- o widget da v7.3 (sem "pa") não apaga o pequeno-almoço; o da v7.2 (só "c") também não
+  perform hab_sincronizar(jsonb_build_object('dias', jsonb_build_array(jsonb_build_object('d', hoje_lisboa(), 'e', t0 - 30000, 'al', true, 'la', true, 'ja', true))));
+  select * into d from hab_dias;
+  if d.pequeno_almoco is distinct from false or d.jantar is distinct from true or d.comeu then raise exception 'T26 falhou: widget da v7.3'; end if;
+  perform hab_sincronizar(jsonb_build_object('dias', jsonb_build_array(jsonb_build_object('d', hoje_lisboa(), 'e', t0 - 20000, 'c', false, 't', true))));
+  select * into d from hab_dias;
+  if d.pequeno_almoco is distinct from false or not d.treinou then raise exception 'T26 falhou: widget da v7.2'; end if;
+  -- limpar é diferente de não enviar
+  r := hab_sincronizar(jsonb_build_object('dias', jsonb_build_array(jsonb_build_object('d', hoje_lisboa(), 'e', t0 - 10000, 'pa', null, 'al', null, 'la', null, 'ja', null))));
+  select * into d from hab_dias;
+  if d.pequeno_almoco is not null or d.almoco is not null or jsonb_array_length(r->'dias') <> 0 then raise exception 'T26 falhou: limpar'; end if;
+  -- um envio antigo não passa por cima de um mais recente
+  perform hab_sincronizar(jsonb_build_object('dias', jsonb_build_array(jsonb_build_object('d', hoje_lisboa(), 'e', t0 - 90000, 'pa', true, 'al', true, 'la', true, 'ja', true))));
+  if exists (select 1 from hab_dias where pequeno_almoco) then raise exception 'T26 falhou: envio antigo'; end if;
+  -- só o pequeno-almoço também conta como dia registado
+  r := hab_sincronizar(jsonb_build_object('dias', jsonb_build_array(jsonb_build_object('d', hoje_lisboa() - 1, 'e', t0, 'pa', true, 'al', null, 'la', null, 'ja', null))));
+  if r->'dias'->0->>3 <> '64' then raise exception 'T26 falhou: só o pequeno-almoço: %', r; end if;
+end $$;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ declare d hab_dias; begin
+  delete from hab_dias;
+  d := hab_guardar(p_dia => hoje_lisboa(), p_pequeno_almoco => true, p_almoco => true, p_lanche => true, p_jantar => true, p_treinou => false, p_tomados => '{}', p_lista => '{}');
+  if not d.comeu then raise exception 'T26 falhou: resumo com as quatro boas'; end if;
+  d := hab_guardar(p_dia => hoje_lisboa(), p_almoco => true, p_lanche => false, p_jantar => true, p_treinou => true, p_tomados => '{}', p_lista => '{}');   -- app da v7.3
+  if d.pequeno_almoco is distinct from true or d.lanche is distinct from false or d.comeu or not d.treinou then raise exception 'T26 falhou: app da v7.3'; end if;
+  d := hab_guardar(p_dia => hoje_lisboa(), p_pequeno_almoco => null, p_almoco => true, p_lanche => true, p_jantar => true, p_treinou => false, p_tomados => '{}', p_lista => '{}');
+  if d.pequeno_almoco is not null or d.comeu then raise exception 'T26 falhou: voltar a por registar'; end if;
+  begin perform hab_guardar(hoje_lisboa() + 1, true, true, true, true, false, '{}', '{}'); raise exception 'T26 falhou: dia futuro'; exception when invalid_parameter_value then null; end;
+end $$;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$ declare d hab_dias; begin
+  d := hab_guardar(p_dia => hoje_lisboa(), p_almoco => true, p_lanche => true, p_jantar => true, p_treinou => false, p_tomados => '{}', p_lista => '{}');
+  if d.owner <> '22222222-2222-2222-2222-222222222222' or (select count(*) from hab_dias) <> 1 then raise exception 'T26 falhou: cada um só vê os seus dias'; end if;
+end $$;
+reset role;
+set role anon;
+do $$ begin
+  begin perform hab_guardar(hoje_lisboa(), true, true, true, true, true, '{}'::text[], '{}'::text[]); raise exception 'T26 falhou: anon guardou'; exception when insufficient_privilege then null; end;
+  begin perform hab_sincronizar('{}'); raise exception 'T26 falhou: anon sincronizou'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+do $$ begin raise notice 'pequeno-almoco: OK'; end $$;
 
 \echo 'TODOS OS TESTES PASSARAM'

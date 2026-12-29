@@ -657,7 +657,7 @@ function ferramentas(page, quem) {
   check(/1 artigo por comprar/.test(await page.textContent('.modulo:has-text("Lista de compras")')), 'Início: botão das compras mostra o que falta');
   await G.shot('14-inicio-cinco');
 
-  // ===== Hábitos (v7.3: uma marca por refeição) =====
+  // ===== Hábitos (v7.4: uma marca por refeição, com o pequeno-almoço) =====
   console.log('Hábitos');
   await page.click('.modulo:has-text("Hábitos")'); await page.waitForSelector('h1:has-text("Hábitos")');
   check(await page.$('.tabbar') === null && await G.tem('A lista de suplementos aparece depois') && await G.tem('Ainda não houve nenhum envio'), 'Hábitos: ecrã único; sem envios do widget explica porquê');
@@ -667,11 +667,11 @@ function ferramentas(page, quem) {
   const ontem = (() => { const x = new Date(); x.setDate(x.getDate() - 1); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); })();
   const LS = ['Creatina', 'Magnésio', 'Ómega 3'];
   await bd('insert into hab_config (owner, widget) values ($1, true)', [USER.id]);
-  await bd('select hab_sincronizar($1::jsonb)', [JSON.stringify({ lista: LS, dias: [{ d: hoje, e: Date.now() - 5000, al: true, la: true, ja: false, t: true, s: LS, l: LS }, { d: ontem, e: Date.now() - 9000, al: true, la: null, ja: false, t: true, s: ['Creatina'], l: LS }] })]);
+  await bd('select hab_sincronizar($1::jsonb)', [JSON.stringify({ lista: LS, dias: [{ d: hoje, e: Date.now() - 5000, pa: true, al: true, la: true, ja: false, t: true, s: LS, l: LS }, { d: ontem, e: Date.now() - 9000, pa: null, al: true, la: null, ja: false, t: true, s: ['Creatina'], l: LS }] })]);
   await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
   await page.waitForSelector('.hb-linha:has-text("Ómega 3")');
-  check((await page.$$('.hb-linha[aria-checked="true"]')).length === 4 && (await page.$$('.hb-bm [aria-pressed="true"]')).length === 3 && await page.$('[aria-label="Jantar: mal"][aria-pressed="true"]') !== null, 'envio do widget: hoje aparece com almoço e lanche bem, jantar mal');
-  check((await page.$$eval('.hb-ano polygon', x => x[2].getAttribute('fill-opacity'))) === '0.7', 'ano: o verde diz quantas refeições boas');
+  check((await page.$$('.hb-linha[aria-checked="true"]')).length === 4 && (await page.$$('.hb-bm [aria-pressed="true"]')).length === 4 && (await page.$$eval('.hb-refeicao .rtitle', x => x.map(e => e.textContent).join())) === 'Pequeno-almoço,Almoço,Lanche,Jantar' && await page.$('[aria-label="Jantar: mal"][aria-pressed="true"]') !== null, 'envio do widget: hoje aparece com pequeno-almoço, almoço e lanche bem, jantar mal');
+  check((await page.$$eval('.hb-ano polygon', x => x[2].getAttribute('fill-opacity'))) === '0.75', 'ano: o verde diz quantas refeições boas');
   check(await G.tem('Com 5 registos em cada refeição') && await G.tem('2 bem, 0 mal') && await G.tem('0 bem, 2 mal'), 'refeições: contagens, e sem veredicto com poucos registos');
   check((await page.$$('.hb-ano polygon')).length === 4 && (await page.$$('.hb-ano line')).length === 1, 'ano: os dois dias partidos em verde e laranja, hoje com a risca azul');
   check(/2$/.test((await page.textContent('.kpi:has-text("Treinos")')).trim()) && await G.tem('Último envio'), 'totais do ano: 2 treinos');
@@ -680,17 +680,17 @@ function ferramentas(page, quem) {
   await page.waitForTimeout(300);
   const dh = (await bd('select tomados, todos, origem from hab_dias where dia = $1', [hoje]))[0];
   check(dh.tomados.length === 2 && !dh.todos && dh.origem === 'app', 'tirar um suplemento grava e apaga a risca');
-  await page.click('[aria-label="Jantar: bem"]'); await page.click('[aria-label="Lanche: bem"]');   // mudar de mal para bem; tirar
+  await page.click('[aria-label="Jantar: bem"]'); await page.click('[aria-label="Lanche: bem"]'); await page.click('[aria-label="Pequeno-almoço: mal"]');   // mudar de mal para bem; tirar; de bem para mal
   for (const n of ['Treinei', 'Magnésio']) await page.click('.hb-linha:has-text("' + n + '")');   // toques seguidos
   await page.waitForTimeout(500);
-  const dh2 = (await bd('select almoco, lanche, jantar, treinou, todos from hab_dias where dia = $1', [hoje]))[0];
-  check(dh2.almoco === true && dh2.lanche === null && dh2.jantar === true && !dh2.treinou && dh2.todos, 'quatro toques seguidos gravam por ordem; tocar no mesmo volta a por registar');
+  const dh2 = (await bd('select pequeno_almoco, almoco, lanche, jantar, treinou, todos from hab_dias where dia = $1', [hoje]))[0];
+  check(dh2.pequeno_almoco === false && dh2.almoco === true && dh2.lanche === null && dh2.jantar === true && !dh2.treinou && dh2.todos, 'cinco toques seguidos gravam por ordem; tocar no mesmo volta a por registar');
   await G.auditar('hábitos'); await G.shot('15-habitos'); check(await semLado(), 'hábitos: sem deslizar para o lado');
   // corrigir ontem no calendário
   if (ontem.slice(0, 7) !== hoje.slice(0, 7)) await page.click('[aria-label="Mês anterior"]');
   await page.click('.hb-dia[aria-label^="' + Number(ontem.slice(8)) + ' de "]'); await page.waitForSelector('dialog.sheet[open]');
   check((await page.$$('.sheet .hb-linha[aria-checked="true"]')).length === 2 && (await page.$$('.sheet .hb-bm [aria-pressed="true"]')).length === 2, 'dia: abre com o que o widget marcou');
-  await page.click('.sheet [aria-label="Lanche: bem"]'); await page.click('.sheet [aria-label="Jantar: bem"]'); await page.click('.sheet .hb-linha:has-text("Magnésio")'); await page.click('.sheet .hb-linha:has-text("Ómega 3")');
+  await page.click('.sheet [aria-label="Pequeno-almoço: bem"]'); await page.click('.sheet [aria-label="Lanche: bem"]'); await page.click('.sheet [aria-label="Jantar: bem"]'); await page.click('.sheet .hb-linha:has-text("Magnésio")'); await page.click('.sheet .hb-linha:has-text("Ómega 3")');
   await G.auditar('hábitos: dia'); await G.shot('16-habitos-dia');
   await G.guardar(); await G.toastTem('Dia guardado');
   const dOntem = (await bd('select comeu, treinou, todos from hab_dias where dia = $1', [ontem]))[0];
@@ -701,7 +701,7 @@ function ferramentas(page, quem) {
   await page.click('[aria-label="Mês anterior"]'); await page.waitForTimeout(100);
   check((await page.$$('.hb-dia')).length >= 28 && await page.$('.hb-dia.hoje') === null, 'mês anterior no calendário');
   // 12 dias de histórico: o jantar é o ponto fraco
-  await bd(`insert into hab_dias (owner, dia, almoco, lanche, jantar, treinou) select $1, d::date, extract(day from d)::int % 5 <> 0, extract(day from d)::int % 2 = 0, extract(day from d)::int % 4 = 0, extract(day from d)::int % 3 = 0
+  await bd(`insert into hab_dias (owner, dia, pequeno_almoco, almoco, lanche, jantar, treinou) select $1, d::date, extract(day from d)::int % 3 <> 0, extract(day from d)::int % 5 <> 0, extract(day from d)::int % 2 = 0, extract(day from d)::int % 4 = 0, extract(day from d)::int % 3 = 0
     from generate_series($2::date - 13, $2::date - 2, interval '1 day') d where d >= date '2026-01-01' on conflict do nothing`, [USER.id, hoje]);
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.waitForFunction(() => /Ponto fraco: jantar/.test(document.body.textContent));
@@ -709,7 +709,7 @@ function ferramentas(page, quem) {
   await G.shot('19-habitos-refeicoes');
   await page.emulateMedia({ colorScheme: 'dark' }); await G.auditar('hábitos escuro'); await G.shot('17-habitos-escuro'); await page.emulateMedia({ colorScheme: 'light' });
   await inicio();
-  check(/Hoje: 5 de 7/.test(await page.textContent('.modulo:has-text("Hábitos")')), 'Início: botão dos hábitos mostra o dia de hoje');
+  check(/Hoje: 6 de 8/.test(await page.textContent('.modulo:has-text("Hábitos")')), 'Início: botão dos hábitos mostra o dia de hoje');
   await G.shot('18-inicio-seis');
   await page.click('.modulo:has-text("T1 Esmoriz")'); await page.waitForSelector('table.xl');
 
