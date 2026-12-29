@@ -87,12 +87,12 @@ Três módulos simples no Início, cada um com um só ecrã (sem separadores). N
 - **Notas e ideias** (`notas`, da v4.0): lista da mais recente para a mais antiga; tocar abre a nota.
 - **Lista de compras** (`compras`, da v4.0): adicionar, marcar como comprado, limpar comprados.
 
-## Hábitos (v7.3)
+## Hábitos (v7.4)
 
-Módulo do Início com um registo por dia: almoço, lanche e jantar, treinei e suplementos (migrações `20261228_v7_2_habitos.sql` e `20261229_v7_3_refeicoes.sql`).
-- **Refeições:** cada uma tem três estados, bem, mal ou por registar (`almoco`, `lanche`, `jantar`: true, false, null). As percentagens só contam as registadas. `comeu` fica como resumo (as três bem).
+Módulo do Início com um registo por dia: pequeno-almoço, almoço, lanche e jantar, treinei e suplementos (migrações `20261228_v7_2_habitos.sql`, `20261229_v7_3_refeicoes.sql` e `20261229_v7_4_pequeno_almoco.sql`).
+- **Refeições:** cada uma tem três estados, bem, mal ou por registar (`pequeno_almoco`, `almoco`, `lanche`, `jantar`: true, false, null). As percentagens só contam as registadas. `comeu` fica como resumo (as quatro bem).
 - **Tabelas:** `hab_dias` (um dia por linha; guarda também a lista de suplementos que valia nesse dia) e `hab_config` (lista atual e a que conta está ligado o widget). RLS por dono; a app só lê `hab_config`.
 - **Widget do iPhone «Ano em Quadradinhos»:** marca no próprio widget e, ao tocar em «Guardar», chama `hab_sincronizar(jsonb)` pela ligação do Supabase à conta do Claude. Envia os dias por guardar e recebe o ano. `anon` e `authenticated` não podem chamar esta função.
 - **App:** «Hoje» marca com um toque; no calendário, tocar num dia corrige-o (`hab_guardar`). Num dia mudado nos dois lados fica a alteração mais recente; o widget mostra as correções no «Guardar» seguinte.
 - **Lista de suplementos:** muda-se no widget (Edit Widget › Habits) e chega à app no «Guardar» seguinte.
-- **Quadradinhos:** verde = refeições boas (três intensidades: 1, 2 ou 3), laranja = treinei, os dois = cortado na diagonal, risca azul = todos os suplementos da lista.
+- **Quadradinhos:** verde = refeições boas (quatro intensidades: de 1 a 4), laranja = treinei, os dois = cortado na diagonal, risca azul = todos os suplementos da lista.
